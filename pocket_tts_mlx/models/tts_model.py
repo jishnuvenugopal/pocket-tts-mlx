@@ -721,6 +721,17 @@ class TTSModel(nn.Module):
                     sampling_key=next_key(),
                 )
 
+                # Decode latent frame into audio via Mimi. The codec quantizes.
+                mimi_decoding_input = next_latent * self.flow_lm.emb_std + self.flow_lm.emb_mean
+                audio_frame = self.mimi.decode_from_latent(mimi_decoding_input, mimi_state)
+                increment_steps(self.mimi, mimi_state, increment=self._mimi_steps_per_latent())
+                audio_chunk = audio_frame[0, 0]
+                audio_chunk, onset_fade = apply_chunk_onset_fade(audio_chunk, onset_fade)
+                # One device sync per step for the EOS flag and the audio (PR #8): reading EOS
+                # before building the decode cost a second one. On the step that stops, the
+                # decoded frame is dropped; mimi_state and onset_fade belong to this chunk only.
+                mx.eval(is_eos, audio_chunk)
+
                 is_eos_scalar = bool(is_eos.item())
                 eos_step = note_eos_step(
                     is_eos_scalar, generation_step, eos_step, self._MIN_FRAMES_BEFORE_EOS
@@ -728,14 +739,6 @@ class TTSModel(nn.Module):
                 if eos_step is not None and generation_step >= eos_step + frames_after_eos:
                     break
 
-                # Decode latent frame into audio via Mimi. The codec quantizes.
-                mimi_decoding_input = next_latent * self.flow_lm.emb_std + self.flow_lm.emb_mean
-                audio_frame = self.mimi.decode_from_latent(mimi_decoding_input, mimi_state)
-                increment_steps(self.mimi, mimi_state, increment=self._mimi_steps_per_latent())
-                audio_chunk = audio_frame[0, 0]
-                audio_chunk, onset_fade = apply_chunk_onset_fade(audio_chunk, onset_fade)
-                # Force eager execution per chunk for honest timing and smoother streaming.
-                mx.eval(audio_chunk)
                 total_generated_samples += audio_chunk.shape[-1]
                 yield audio_chunk
 
