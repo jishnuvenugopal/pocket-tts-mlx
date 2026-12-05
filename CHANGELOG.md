@@ -23,7 +23,7 @@ Syncing with upstream Pocket TTS `a228e82` (v4.0.1 and later).
 
 ### Performance
 
-- Faster generation: about 1.4x for `english` and 2.4x for the 7m and 2m models (5.3 s of audio: 719 to 513 ms, 1756 to 714 ms, 842 to about 355 ms). Mimi cache writes are vectorized, attention and RoPE use MLX's fused kernels, and each generated frame needs one device sync instead of two. Temperature-0 output is unchanged, or equal to upstream within float tolerance. From PRs #6, #7, and #8 by 2b3pro.
+- Faster generation: 1.5x for `english`, 2.8x for 7m, and 2.2x for 2m (5.3 s of audio on an M1 Pro: 719 to 480 ms, 1756 to 634 ms, 842 to 375 ms). Mimi cache writes are vectorized, attention and RoPE use MLX's fused kernels, and each generated frame needs one device sync instead of two, with the flow step queued before its decode is built. Temperature-0 output is unchanged or within float tolerance of upstream. From PRs #6, #7, and #8 by 2b3pro.
 
 ### Fixed
 

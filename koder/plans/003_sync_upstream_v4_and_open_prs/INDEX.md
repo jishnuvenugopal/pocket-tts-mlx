@@ -70,19 +70,23 @@ Weight-free slices (S1, S2) run before V0 and S0, because they need no downloads
   - Weight-free tests fail when the key is ignored.
   - PR #9's CLI `--temperature` already existed, so only `--seed` is new.
 
-- **P2 done** (PRs #6, #7, #8, reimplemented with credit, one commit each).
-  - #6 (`9208969`): Mimi cache writes are one `mx.put_along_axis` per tensor instead of a Python loop with a device read per frame. Output bit-identical on all 19 parity cases.
-  - #7 (`0256974`): `mx.fast.scaled_dot_product_attention` (FlowLM `mask="causal"`, GQA without repeating keys; Mimi boolean window mask) and `mx.fast.rope` per tensor, per-row offsets for Mimi. RoPE passes periods computed in double precision: with `base=` alone the kernel's error against float64 is twice the manual code's (1.0e-3 vs 5.1e-4 at step 3000). Parity stays at its earlier level; the chaotic 18m fox sentence moves within its known spread (0.86 / 0.95).
+- **P2 done** (PRs #6, #7, #8, reimplemented with credit, one commit each, plus one follow-up).
+  - #6 (`9208969`): Mimi cache writes are one `mx.put_along_axis` per tensor instead of a Python loop with a device read per frame. Output bit-identical on all 19 parity cases. The new oversized-update `ValueError` is not reached by cloning: random-weight prompts of 1, 12 and 30 s load at HEAD as before P2.
+  - #7 (`0256974`): `mx.fast.scaled_dot_product_attention` (FlowLM `mask="causal"`, GQA without repeating keys; Mimi boolean window mask) and `mx.fast.rope` per tensor, with per-row offsets for Mimi. RoPE passes periods computed in double precision. With `base=` alone, the kernel's error against float64 is twice the manual code's (1.0e-3 vs 5.1e-4 at step 3000).
+    - Parity: 17 of 19 cases are unchanged to 3 decimals. Two of the cases that were already chaotic moved: 7m case 5 (corr 0.9998 to 0.998, 33 to 23 dB) and the 18m fox sentence (0.85 / 0.96 to 0.86 / 0.95).
+    - Continuation: `english` 0.990 / 0.999 (flag off / on, was 0.998 / 0.999); 2m 1.0 / 1.0. 7m flag off fell from 0.978 to 0.59 and ends one frame early.
+    - The 7m change is SDPA rounding, not RoPE: #6 reproduces S5 bit for bit, and HEAD with the old manual RoPE gives 0.59 too. Upstream with 3e-6 noise per step drifts from itself to 0.36 to 0.88 over four noise seeds, and two of the four also end one frame early. So it stays inside upstream's own spread.
   - #8 (`46f5f07`): the Mimi decode is built before EOS is read, and one `mx.eval(is_eos, audio)` per frame replaces two syncs. Output bit-identical to #7 on all 19 cases.
-  - Warm median for 5.3 s of audio at temperature 0 (`koder/docs/parity-scripts/bench.py`, Apple M1 Pro, MLX 0.32.3):
+  - Follow-up (`273ff74`, not from a PR): `mx.async_eval(next_latent, is_eos)` starts the flow step before the decode graph is built. Without it, #8 alone made 2m about 9% slower than #7 (five interleaved rounds: 358 to 389 ms), because the GPU sat idle while Python built the decode. Output bit-identical, continuation mode included.
+  - Warm median for 5.3 s of audio at temperature 0 (`koder/docs/parity-scripts/bench.py`, Apple M1 Pro, MLX 0.32.3). #7, #8 and the follow-up were measured interleaved, three rounds each, median of medians:
 
-    | Model | Before | #6 | #7 | #8 | Speed-up |
-    |---|---|---|---|---|---|
-    | `english` | 719 ms (7.3x RT) | 673 | 536 | 513 (10.3x RT) | 1.40x |
-    | 7m | 1756 ms (3.1x RT) | 968 | 749 | 714 (7.5x RT) | 2.46x |
-    | 2m | 842 ms (6.2x RT) | 635 | 355 | ~355 (14.6x RT) | 2.37x |
+    | Model | Before | #6 | #7 | #8 | Follow-up | Speed-up |
+    |---|---|---|---|---|---|---|
+    | `english` | 719 ms (7.3x RT) | 673 | 535 | 516 | 480 (11.0x RT) | 1.50x |
+    | 7m | 1756 ms (3.1x RT) | 968 | 738 | 718 | 634 (8.5x RT) | 2.77x |
+    | 2m | 842 ms (6.2x RT) | 635 | 367 | 385 | 375 (13.9x RT) | 2.25x |
 
-    #8 was measured as an interleaved A/B against #7 (three runs each): about 4% on `english`, within noise on 2m.
+    Single runs vary by up to 15%, so compare only interleaved runs.
 
 ## Capability Statement
 
