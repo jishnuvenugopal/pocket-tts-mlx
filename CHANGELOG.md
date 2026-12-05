@@ -9,6 +9,8 @@ Syncing with upstream Pocket TTS `a228e82` (v4.0.1 and later).
 - `english_2026-09_2`, `english_2026-10`, and `english_2026-10_wer_rl` models.
 - Six small English models: `english_18m_2026-10`, `english_7m_2026-10`, `english_2m_2026-10`, and their `_refl` variants. They need grouped-query attention, a separate attention width, a `z_dim` backbone projection, a low-rank text table, the `pointwise` sampler, and a narrower Mimi decoder; all of these are now supported.
 - Opt-in continuation mode: `generate_audio(..., teacher_force_previous_chunk=True)` and `--teacher-force-previous-chunk`. Each chunk after the first continues the previous one: its text is fed together with the previous chunk's, and the previous chunk's audio is teacher-forced. Chunks default to 25 tokens in this mode. Off by default.
+- Reproducible sampling: `generate_audio(..., seed=42)`, `generate_audio_stream(..., seed=42)` and `--seed`. Seeded calls draw noise from their own MLX keys, so they don't use or change the global random state. Unseeded calls behave as before. From PR #9 by 2b3pro.
+- Per-call `temperature` on `generate_audio` and `generate_audio_stream`. It overrides the model's temperature for that call only.
 - A config can set its own `default_eos_threshold`. The small models use -1.0. `load_model(eos_threshold=...)` still overrides it.
 
 ### Changed

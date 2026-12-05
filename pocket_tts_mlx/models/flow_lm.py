@@ -124,8 +124,13 @@ class FlowLMModel(nn.Module):
         temp: float,
         noise_clamp: Optional[float],
         eos_threshold: float,
+        sampling_key: Optional[mx.array] = None,
     ) -> Tuple[mx.array, mx.array]:
-        """Sample next latent and end-of-sequence flag."""
+        """Sample next latent and end-of-sequence flag.
+
+        `sampling_key` draws the noise from an explicit MLX key instead of the
+        global random state, so seeded generations are reproducible.
+        """
         sequence = mx.where(mx.isnan(sequence), self.bos_emb, sequence)
         input_ = self.input_linear(sequence)
         transformer_out = self.backbone(input_, text_embeddings, sequence, model_state)
@@ -138,10 +143,8 @@ class FlowLMModel(nn.Module):
 
         noise_shape = list(transformer_out.shape[:-1]) + [self.ldim]
         std = temp**0.5
-        if noise_clamp is None:
-            noise = mx.random.normal(noise_shape) * std
-        else:
-            noise = mx.random.normal(noise_shape) * std
+        noise = mx.random.normal(noise_shape, key=sampling_key) * std
+        if noise_clamp is not None:
             noise = mx.clip(noise, -noise_clamp, noise_clamp)
 
         # Condition flow MLP on transformer output.
@@ -178,6 +181,7 @@ class FlowLMModel(nn.Module):
         temp: float,
         noise_clamp: Optional[float],
         eos_threshold: float,
+        sampling_key: Optional[mx.array] = None,
     ) -> Tuple[mx.array, mx.array]:
         return self(
             sequence=sequence,
@@ -187,4 +191,5 @@ class FlowLMModel(nn.Module):
             noise_clamp=noise_clamp,
             eos_threshold=eos_threshold,
             model_state=model_state,
+            sampling_key=sampling_key,
         )

@@ -55,8 +55,8 @@ def _latents(model: TTSModel, monkeypatch, generate) -> list[np.ndarray]:
     produced = []
     original = model._run_flow_lm_and_increment_step
 
-    def spy(model_state, text_tokens=None, backbone_input_latents=None, audio_conditioning=None):
-        out = original(model_state, text_tokens, backbone_input_latents, audio_conditioning)
+    def spy(model_state, text_tokens=None, backbone_input_latents=None, audio_conditioning=None, **kw):
+        out = original(model_state, text_tokens, backbone_input_latents, audio_conditioning, **kw)
         if text_tokens is None and audio_conditioning is None:
             produced.append(np.array(out[0]))
         return out

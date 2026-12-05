@@ -64,6 +64,12 @@ Weight-free slices (S1, S2) run before V0 and S0, because they need no downloads
 
   Upstream drifts further from itself under 3e-6 noise per step: 7m 0.777 / 0.456, `english` 0.961 / 0.920. So the port is inside upstream's own numerical spread.
 
+- **P1 done** (PR #9, reimplemented with credit): per-call `seed` and `temperature`, and CLI `--seed`.
+  - Seeded calls split an MLX key per chunk and per flow step, prefills included, so the global random state is untouched.
+  - Real weights: unseeded output at temperature 0.3 is bit-identical to before. `seed=42` reproduces across different global states, `seed=43` differs, and the CLI with `--seed 7` writes byte-identical files.
+  - Weight-free tests fail when the key is ignored.
+  - PR #9's CLI `--temperature` already existed, so only `--seed` is new.
+
 ## Capability Statement
 
 `pocket-tts-mlx` `0.4.0` loads every upstream inference config at the target SHA, including the new default `english` (`english_2026-10`). It matches upstream at temperature 0. It chunks text the way upstream does, and voice cloning from a WAV works. Useful work from the external PRs lands on top, with credit.

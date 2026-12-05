@@ -75,6 +75,12 @@ def main() -> int:
         help="Sampling temperature. Defaults to the value in the model config (0.3).",
     )
     parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="Seed for reproducible sampling. Unset draws from MLX's global random state.",
+    )
+    parser.add_argument(
         "--sampler-decode-steps",
         type=int,
         default=DEFAULT_SAMPLER_DECODE_STEPS,
@@ -173,6 +179,7 @@ def main() -> int:
             normalize=args.normalize,
             brighten=args.brighten,
             teacher_force_previous_chunk=args.teacher_force_previous_chunk,
+            seed=args.seed,
         )
 
         out_path = Path(args.output)

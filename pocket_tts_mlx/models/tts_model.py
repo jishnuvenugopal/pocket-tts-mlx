@@ -389,6 +389,8 @@ class TTSModel(nn.Module):
         text_tokens: Optional[mx.array] = None,
         backbone_input_latents: Optional[mx.array] = None,
         audio_conditioning: Optional[mx.array] = None,
+        temperature: Optional[float] = None,
+        sampling_key: Optional[mx.array] = None,
     ) -> tuple[mx.array, mx.array]:
         """Run FlowLM and advance streaming offsets."""
         if text_tokens is None:
@@ -403,6 +405,8 @@ class TTSModel(nn.Module):
             backbone_input_latents=backbone_input_latents,
             model_state=model_state,
             audio_conditioning=audio_conditioning,
+            temperature=temperature,
+            sampling_key=sampling_key,
         )
         increment_by = (
             text_tokens.shape[1] + backbone_input_latents.shape[1] + audio_conditioning.shape[1]
@@ -416,8 +420,14 @@ class TTSModel(nn.Module):
         text_tokens: mx.array,
         backbone_input_latents: mx.array,
         audio_conditioning: mx.array,
+        temperature: Optional[float] = None,
+        sampling_key: Optional[mx.array] = None,
     ) -> tuple[mx.array, mx.array]:
-        """Compute next latent and EOS using FlowLM."""
+        """Compute next latent and EOS using FlowLM.
+
+        `temperature` overrides the model's for this call only; `sampling_key`
+        replaces the global random state (see `FlowLMModel.__call__`).
+        """
         text_embeddings = self.flow_lm.conditioner(TokenizedText(text_tokens))
         text_embeddings = mx.concatenate([text_embeddings, audio_conditioning], axis=1)
         output_embeddings, is_eos = self.flow_lm._sample_next_latent(
@@ -425,9 +435,10 @@ class TTSModel(nn.Module):
             text_embeddings,
             model_state=model_state,
             lsd_decode_steps=self.lsd_decode_steps,
-            temp=self.temp,
+            temp=self.temp if temperature is None else temperature,
             noise_clamp=self.noise_clamp,
             eos_threshold=self.eos_threshold,
+            sampling_key=sampling_key,
         )
         return output_embeddings[:, None, :], is_eos
 
@@ -481,6 +492,8 @@ class TTSModel(nn.Module):
         normalize: bool = False,
         brighten: bool = False,
         teacher_force_previous_chunk: bool = False,
+        temperature: Optional[float] = None,
+        seed: Optional[int] = None,
     ) -> mx.array:
         """Generate full audio array from text.
 
@@ -492,7 +505,7 @@ class TTSModel(nn.Module):
 
         Long texts are generated in chunks of at most `max_tokens` tokens (50, or 25
         with `teacher_force_previous_chunk`). See `generate_audio_stream` for
-        `copy_state` and `teacher_force_previous_chunk`.
+        `copy_state`, `teacher_force_previous_chunk`, `temperature` and `seed`.
         """
         audio_chunks = []
         for chunk in self.generate_audio_stream(
@@ -503,6 +516,8 @@ class TTSModel(nn.Module):
             max_tokens=max_tokens,
             warmup_frames=warmup_frames,
             teacher_force_previous_chunk=teacher_force_previous_chunk,
+            temperature=temperature,
+            seed=seed,
         ):
             audio_chunks.append(chunk)
         audio = mx.concatenate(audio_chunks, axis=0)
@@ -524,6 +539,8 @@ class TTSModel(nn.Module):
         copy_state: bool = True,
         warmup_frames: int = _MIMI_WARMUP_FRAMES,
         teacher_force_previous_chunk: bool = False,
+        temperature: Optional[float] = None,
+        seed: Optional[int] = None,
     ) -> Generator[mx.array, None, None]:
         """Yield audio chunks as they are generated.
 
@@ -538,7 +555,15 @@ class TTSModel(nn.Module):
         chunk's latents teacher-forced as its first frames, so the new chunk continues
         the previous one instead of starting afresh. It costs one prefill per chunk and
         forces `copy_state=True`. Off by default.
+
+        `temperature` overrides the model's sampling temperature for this call only.
+        `seed` makes the call reproducible: noise comes from per-call MLX keys (one per
+        chunk, split again per step), so the global random state is neither used nor
+        changed. Without a seed, sampling uses the global random state as before.
         """
+        if temperature is not None and temperature < 0:
+            raise ValueError("temperature must be non-negative")
+        sampling_key = mx.random.key(seed) if seed is not None else None
         if max_tokens is None:
             max_tokens = (
                 MAX_TOKEN_PER_CHUNK_TEACHER_FORCED
@@ -560,6 +585,9 @@ class TTSModel(nn.Module):
                 forced = mx.concatenate(prev_latents, axis=1)
                 text_chunk = f"{prev_chunk} {chunk}"
             prev_chunk, prev_latents = chunk, []
+            chunk_key = None
+            if sampling_key is not None:
+                sampling_key, chunk_key = mx.random.split(sampling_key, 2)
             prepared_text, _ = prepare_text_prompt(text_chunk, **prompt_kwargs)
             # The EOS delay depends on the new chunk only.
             _, frames_after_eos_guess = prepare_text_prompt(chunk, **prompt_kwargs)
@@ -578,6 +606,8 @@ class TTSModel(nn.Module):
                 warmup_frames=warmup_frames,
                 latents_out=prev_latents if teacher_force_previous_chunk else None,
                 forced_latents=forced,
+                temperature=temperature,
+                sampling_key=chunk_key,
             )
 
     def _text_prompt_kwargs(self) -> dict:
@@ -600,12 +630,23 @@ class TTSModel(nn.Module):
         warmup_frames: int,
         latents_out: Optional[list] = None,
         forced_latents: Optional[mx.array] = None,
+        temperature: Optional[float] = None,
+        sampling_key: Optional[mx.array] = None,
     ):
         """Generate audio for a short prompt with streaming FlowLM.
 
         `forced_latents` are teacher-forced as the first frames (continuation mode);
-        `latents_out` collects the generated latents.
+        `latents_out` collects the generated latents. `temperature` and `sampling_key`
+        apply to every flow step of this chunk (see `generate_audio_stream`).
         """
+
+        def next_key() -> Optional[mx.array]:
+            nonlocal sampling_key
+            if sampling_key is None:
+                return None
+            sampling_key, step_key = mx.random.split(sampling_key, 2)
+            return step_key
+
         if copy_state:
             model_state = copy.deepcopy(model_state)
 
@@ -647,7 +688,10 @@ class TTSModel(nn.Module):
         with display_execution_time("Prompting text"):
             if not n_forced:
                 self._run_flow_lm_and_increment_step(
-                    model_state=model_state, text_tokens=prepared.tokens
+                    model_state=model_state,
+                    text_tokens=prepared.tokens,
+                    temperature=temperature,
+                    sampling_key=next_key(),
                 )
             else:
                 # Teacher forcing: BOS then every forced frame but the last, which is the input
@@ -659,6 +703,8 @@ class TTSModel(nn.Module):
                     backbone_input_latents=mx.concatenate(
                         [backbone_input, forced_latents[:, :-1]], axis=1
                     ),
+                    temperature=temperature,
+                    sampling_key=next_key(),
                 )
                 backbone_input = forced_latents[:, -1:]
 
@@ -669,7 +715,10 @@ class TTSModel(nn.Module):
         for generation_step in range(max_gen_len):
             with display_execution_time("Generating latent", print_output=False) as timer:
                 next_latent, is_eos = self._run_flow_lm_and_increment_step(
-                    model_state=model_state, backbone_input_latents=backbone_input
+                    model_state=model_state,
+                    backbone_input_latents=backbone_input,
+                    temperature=temperature,
+                    sampling_key=next_key(),
                 )
 
                 is_eos_scalar = bool(is_eos.item())
