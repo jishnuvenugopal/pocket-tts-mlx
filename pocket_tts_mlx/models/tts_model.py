@@ -20,6 +20,7 @@ from pocket_tts_mlx.default_parameters import (
     DEFAULT_NOISE_CLAMP,
     DEFAULT_SAMPLER_DECODE_STEPS,
     MAX_TOKEN_PER_CHUNK,
+    MAX_TOKEN_PER_CHUNK_TEACHER_FORCED,
 )
 from pocket_tts_mlx.models.flow_lm import FlowLMModel
 from pocket_tts_mlx.models.mimi import build_mimi
@@ -250,6 +251,9 @@ class TTSModel(nn.Module):
 
     _TOKENS_PER_SECOND_ESTIMATE = 3.0
     _GEN_SECONDS_PADDING = 2.0
+    # teacher_force_previous_chunk: the Mimi decoder of a chunk first runs over the last forced
+    # frames (about 1 s), so that its audio follows on from the previous chunk's.
+    _DECODER_WARMUP_FRAMES = 12
     _MIN_FRAMES_BEFORE_EOS = 6
     _MIMI_WARMUP_FRAMES = 0
 
@@ -468,7 +472,7 @@ class TTSModel(nn.Module):
         self,
         model_state: Dict,
         text_to_generate: str,
-        max_tokens: int = MAX_TOKEN_PER_CHUNK,
+        max_tokens: Optional[int] = None,
         frames_after_eos: Optional[int] = None,
         copy_state: bool = True,
         trim_start_ms: int = 0,
@@ -476,6 +480,7 @@ class TTSModel(nn.Module):
         warmup_frames: int = _MIMI_WARMUP_FRAMES,
         normalize: bool = False,
         brighten: bool = False,
+        teacher_force_previous_chunk: bool = False,
     ) -> mx.array:
         """Generate full audio array from text.
 
@@ -484,6 +489,10 @@ class TTSModel(nn.Module):
         `brighten=True` first adds a +10 dB high shelf at 1.5 kHz (`brighten_speech`) for
         dark voices such as french `estelle`; it is off by default too. When both are set,
         brightening runs before normalization. `generate_audio_stream` does neither.
+
+        Long texts are generated in chunks of at most `max_tokens` tokens (50, or 25
+        with `teacher_force_previous_chunk`). See `generate_audio_stream` for
+        `copy_state` and `teacher_force_previous_chunk`.
         """
         audio_chunks = []
         for chunk in self.generate_audio_stream(
@@ -493,6 +502,7 @@ class TTSModel(nn.Module):
             copy_state=copy_state,
             max_tokens=max_tokens,
             warmup_frames=warmup_frames,
+            teacher_force_previous_chunk=teacher_force_previous_chunk,
         ):
             audio_chunks.append(chunk)
         audio = mx.concatenate(audio_chunks, axis=0)
@@ -509,12 +519,32 @@ class TTSModel(nn.Module):
         self,
         model_state: Dict,
         text_to_generate: str,
-        max_tokens: int = MAX_TOKEN_PER_CHUNK,
+        max_tokens: Optional[int] = None,
         frames_after_eos: Optional[int] = None,
         copy_state: bool = True,
         warmup_frames: int = _MIMI_WARMUP_FRAMES,
+        teacher_force_previous_chunk: bool = False,
     ) -> Generator[mx.array, None, None]:
-        """Yield audio chunks as they are generated."""
+        """Yield audio chunks as they are generated.
+
+        Long texts are split into chunks of at most `max_tokens` tokens (50, or 25 with
+        `teacher_force_previous_chunk`), each generated from the voice prompt.
+
+        `copy_state=False` modifies `model_state` in place. Only the last chunk is
+        generated in it; earlier chunks use a copy, so every chunk starts from the voice.
+
+        `teacher_force_previous_chunk=True` generates each chunk after the first from the
+        voice prompt with the text of the previous chunk and of this one, the previous
+        chunk's latents teacher-forced as its first frames, so the new chunk continues
+        the previous one instead of starting afresh. It costs one prefill per chunk and
+        forces `copy_state=True`. Off by default.
+        """
+        if max_tokens is None:
+            max_tokens = (
+                MAX_TOKEN_PER_CHUNK_TEACHER_FORCED
+                if teacher_force_previous_chunk
+                else MAX_TOKEN_PER_CHUNK
+            )
         prompt_kwargs = self._text_prompt_kwargs()
         chunks = split_into_best_sentences(
             self.flow_lm.conditioner.tokenizer,
@@ -522,8 +552,17 @@ class TTSModel(nn.Module):
             max_tokens,
             **prompt_kwargs,
         )
-        for chunk in chunks:
-            prepared_text, frames_after_eos_guess = prepare_text_prompt(chunk, **prompt_kwargs)
+        prev_chunk: Optional[str] = None
+        prev_latents: list[mx.array] = []
+        for i, chunk in enumerate(chunks):
+            forced, text_chunk = None, chunk
+            if teacher_force_previous_chunk and prev_latents:
+                forced = mx.concatenate(prev_latents, axis=1)
+                text_chunk = f"{prev_chunk} {chunk}"
+            prev_chunk, prev_latents = chunk, []
+            prepared_text, _ = prepare_text_prompt(text_chunk, **prompt_kwargs)
+            # The EOS delay depends on the new chunk only.
+            _, frames_after_eos_guess = prepare_text_prompt(chunk, **prompt_kwargs)
             effective_frames = resolve_frames_after_eos(
                 frames_after_eos,
                 self.config.model_recommended_frames_after_eos,
@@ -533,8 +572,12 @@ class TTSModel(nn.Module):
                 model_state=model_state,
                 text_to_generate=prepared_text,
                 frames_after_eos=effective_frames,
-                copy_state=copy_state,
+                # Every chunk starts from the voice prompt: only the last one may consume the
+                # caller's state (upstream #443).
+                copy_state=copy_state or teacher_force_previous_chunk or i < len(chunks) - 1,
                 warmup_frames=warmup_frames,
+                latents_out=prev_latents if teacher_force_previous_chunk else None,
+                forced_latents=forced,
             )
 
     def _text_prompt_kwargs(self) -> dict:
@@ -555,39 +598,73 @@ class TTSModel(nn.Module):
         frames_after_eos: int,
         copy_state: bool,
         warmup_frames: int,
+        latents_out: Optional[list] = None,
+        forced_latents: Optional[mx.array] = None,
     ):
-        """Generate audio for a short prompt with streaming FlowLM."""
+        """Generate audio for a short prompt with streaming FlowLM.
+
+        `forced_latents` are teacher-forced as the first frames (continuation mode);
+        `latents_out` collects the generated latents.
+        """
         if copy_state:
             model_state = copy.deepcopy(model_state)
 
         prepared = self.flow_lm.conditioner.prepare(text_to_generate)
         token_count = prepared.tokens.shape[1]
+        # With forced frames the text also holds the previous chunk's: a looser upper bound.
         max_gen_len = self._estimate_max_gen_len(token_count)
+        n_forced = 0 if forced_latents is None else forced_latents.shape[1]
         current_end = self._flow_lm_current_end(model_state)
-        required_len = current_end + token_count + max_gen_len
+        required_len = current_end + token_count + n_forced + max_gen_len
         self._expand_kv_cache(model_state, sequence_length=required_len)
 
         mimi_context = self.config.mimi.transformer.context
         mimi_state = init_states(self.mimi, batch_size=1, sequence_length=mimi_context)
-        self._warmup_mimi_decoder(mimi_state, warmup_frames)
+        n_fade = self.sample_rate // 200
+        onset_fade = mx.linspace(0.0, 1.0, n_fade) if n_fade > 0 else None
+        if n_forced:
+            # Continuation of the previous chunk: run the decoder over its last frames (audio
+            # dropped) so the new chunk's audio follows on without a fresh-state transient.
+            warmup = forced_latents[:, -self._DECODER_WARMUP_FRAMES :]
+            audio = self.mimi.decode_from_latent(
+                warmup * self.flow_lm.emb_std + self.flow_lm.emb_mean, mimi_state
+            )
+            mx.eval(audio)
+            increment_steps(
+                self.mimi, mimi_state, increment=self._mimi_steps_per_latent() * warmup.shape[1]
+            )
+            onset_fade = None
+        else:
+            self._warmup_mimi_decoder(mimi_state, warmup_frames)
 
         t_generating = time.monotonic()
-
-        with display_execution_time("Prompting text"):
-            self._run_flow_lm_and_increment_step(
-                model_state=model_state, text_tokens=prepared.tokens
-            )
 
         backbone_input = mx.full(
             (1, 1, self.flow_lm.ldim),
             float("nan"),
             dtype=self.flow_lm.dtype,
         )
+        with display_execution_time("Prompting text"):
+            if not n_forced:
+                self._run_flow_lm_and_increment_step(
+                    model_state=model_state, text_tokens=prepared.tokens
+                )
+            else:
+                # Teacher forcing: BOS then every forced frame but the last, which is the input
+                # of the first generated step. The outputs of this prefill, EOS included, are
+                # discarded: EOS can only fire on new frames.
+                self._run_flow_lm_and_increment_step(
+                    model_state=model_state,
+                    text_tokens=prepared.tokens,
+                    backbone_input_latents=mx.concatenate(
+                        [backbone_input, forced_latents[:, :-1]], axis=1
+                    ),
+                )
+                backbone_input = forced_latents[:, -1:]
+
         steps_times = []
         eos_step = None
         total_generated_samples = 0
-        n_fade = self.sample_rate // 200
-        onset_fade = mx.linspace(0.0, 1.0, n_fade) if n_fade > 0 else None
 
         for generation_step in range(max_gen_len):
             with display_execution_time("Generating latent", print_output=False) as timer:
@@ -613,6 +690,8 @@ class TTSModel(nn.Module):
                 total_generated_samples += audio_chunk.shape[-1]
                 yield audio_chunk
 
+                if latents_out is not None:
+                    latents_out.append(next_latent)
                 backbone_input = next_latent
 
             steps_times.append(timer.elapsed_time_ms)

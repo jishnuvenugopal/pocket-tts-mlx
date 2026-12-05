@@ -5,14 +5,22 @@ import pytest
 
 
 class CharTokenizer:
+    """One token per character, after a leading piece as SentencePiece emits one.
+
+    The chunker drops the first id of its punctuation probes, so the leading piece
+    keeps sentence splitting working.
+    """
+
+    LEADING = 0
+
     def __init__(self, n_bins: int = 4000):
         self.n_bins = n_bins
 
     def encode(self, text: str) -> list[int]:
-        return [ord(c) % self.n_bins for c in text]
+        return [self.LEADING] + [ord(c) % self.n_bins or 1 for c in text]
 
     def decode(self, tokens: list[int]) -> str:
-        return "".join(chr(t) for t in tokens)
+        return "".join(chr(t) for t in tokens if t != self.LEADING)
 
     def __call__(self, text: str) -> mx.array:
         return mx.array(self.encode(text))[None, :]

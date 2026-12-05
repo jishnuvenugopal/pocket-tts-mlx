@@ -8,11 +8,13 @@ Syncing with upstream Pocket TTS `a228e82` (v4.0.1 and later).
 
 - `english_2026-09_2`, `english_2026-10`, and `english_2026-10_wer_rl` models.
 - Six small English models: `english_18m_2026-10`, `english_7m_2026-10`, `english_2m_2026-10`, and their `_refl` variants. They need grouped-query attention, a separate attention width, a `z_dim` backbone projection, a low-rank text table, the `pointwise` sampler, and a narrower Mimi decoder; all of these are now supported.
+- Opt-in continuation mode: `generate_audio(..., teacher_force_previous_chunk=True)` and `--teacher-force-previous-chunk`. Each chunk after the first continues the previous one: its text is fed together with the previous chunk's, and the previous chunk's audio is teacher-forced. Chunks default to 25 tokens in this mode. Off by default.
 - A config can set its own `default_eos_threshold`. The small models use -1.0. `load_model(eos_threshold=...)` still overrides it.
 
 ### Changed
 
 - The default `english` model is now the `english_2026-10` weights.
+- `max_tokens` and `--max-tokens` default to unset: 50 tokens per chunk, or 25 with continuation mode.
 - Built-in voices use upstream's restored states, which end on a short pause.
 - Text chunking follows upstream. Decimal numbers, decimal commas, times, URLs, emails, and titles such as "Dr." no longer end a chunk, and closing quotes stay with their sentence.
 - Curly apostrophes, and dashes in some languages, are replaced before generation, as in upstream configs.
@@ -22,6 +24,7 @@ Syncing with upstream Pocket TTS `a228e82` (v4.0.1 and later).
 - Loading a voice state exported by another model now fails with a clear error.
 - `stream_audio_chunks` closes the WAV when generation fails, and writes the real length into the header of seekable files.
 - Configs are read as UTF-8.
+- With `copy_state=False`, every chunk of a long text now starts from the voice prompt. Before, chunks after the first started from the previous chunk's state. Only the last chunk is generated in the caller's state.
 
 ## v0.3.0 - 2026-10-16
 

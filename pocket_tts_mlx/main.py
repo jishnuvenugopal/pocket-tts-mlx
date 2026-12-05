@@ -12,6 +12,7 @@ from pocket_tts_mlx import TTSModel
 from pocket_tts_mlx.default_parameters import (
     DEFAULT_SAMPLER_DECODE_STEPS,
     MAX_TOKEN_PER_CHUNK,
+    MAX_TOKEN_PER_CHUNK_TEACHER_FORCED,
     get_default_voice_for_language,
 )
 from pocket_tts_mlx.models.tts_model import is_shipped_config, resolve_config_path
@@ -83,8 +84,19 @@ def main() -> int:
     parser.add_argument(
         "--max-tokens",
         type=int,
-        default=MAX_TOKEN_PER_CHUNK,
-        help="Max tokens per chunk",
+        default=None,
+        help=(
+            f"Max tokens per chunk. Defaults to {MAX_TOKEN_PER_CHUNK}, "
+            f"or {MAX_TOKEN_PER_CHUNK_TEACHER_FORCED} with --teacher-force-previous-chunk."
+        ),
+    )
+    parser.add_argument(
+        "--teacher-force-previous-chunk",
+        action="store_true",
+        help=(
+            "Generate each chunk of a long text as the continuation of the previous one "
+            "(its audio teacher-forced) instead of starting afresh from the voice prompt."
+        ),
     )
     parser.add_argument(
         "--frames-after-eos",
@@ -160,6 +172,7 @@ def main() -> int:
             warmup_frames=args.warmup_frames,
             normalize=args.normalize,
             brighten=args.brighten,
+            teacher_force_previous_chunk=args.teacher_force_previous_chunk,
         )
 
         out_path = Path(args.output)

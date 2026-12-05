@@ -53,6 +53,17 @@ Weight-free slices (S1, S2) run before V0 and S0, because they need no downloads
     - Upstream torch drifts from itself by the same amount when 3e-6 relative noise is added at every step: corr 0.97 (18m), 0.83 (18m_refl), 0.992 (7m), 0.99999 (`english`).
     - A single nudge at step 0 does not do it; float differences that enter at every step do.
 
+- **S5 done**: `teacher_force_previous_chunk` (#401) with 25-token chunks and a 12-frame decoder warmup, `--teacher-force-previous-chunk`, and the `copy_state=False` fix (#442/#443). Weight-free tests compare latents, because random-weight Mimi decodes to silence. The `copy_state` test fails on the old code.
+- **S5 parity** on a four-sentence text at temperature 0, same length everywhere. Correlation port vs upstream:
+
+  | model | flag off | flag on |
+  |---|---|---|
+  | `english` | 0.998 | 0.999 |
+  | 2m | 1.00000 | 1.00000 |
+  | 7m | 0.978 | 0.712 |
+
+  Upstream drifts further from itself under 3e-6 noise per step: 7m 0.777 / 0.456, `english` 0.961 / 0.920. So the port is inside upstream's own numerical spread.
+
 ## Capability Statement
 
 `pocket-tts-mlx` `0.4.0` loads every upstream inference config at the target SHA, including the new default `english` (`english_2026-10`). It matches upstream at temperature 0. It chunks text the way upstream does, and voice cloning from a WAV works. Useful work from the external PRs lands on top, with credit.

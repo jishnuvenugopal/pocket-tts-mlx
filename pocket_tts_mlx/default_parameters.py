@@ -10,6 +10,8 @@ DEFAULT_NOISE_CLAMP = None
 DEFAULT_EOS_THRESHOLD = -4.0
 DEFAULT_FRAMES_AFTER_EOS = None
 MAX_TOKEN_PER_CHUNK = 50
+# With teacher_force_previous_chunk, the text of two chunks is fed at once.
+MAX_TOKEN_PER_CHUNK_TEACHER_FORCED = 25
 # Opt-in output normalization (`normalize=True`, `--normalize`). Upstream has none,
 # so it stays off by default; some built-in voices (juergen, daan) speak 6-9 dB quieter.
 NORMALIZE_TARGET_DBFS = -18.0
