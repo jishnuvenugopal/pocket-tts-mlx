@@ -1,4 +1,4 @@
-"""Turn a text prompt into the chunks the model generates one at a time.
+"""Turning a text prompt into the chunks the model generates one at a time.
 
 The model is trained on single sentences, so long inputs are split on sentence
 boundaries and regrouped into chunks that fit `max_tokens`.
@@ -28,7 +28,8 @@ def prepare_text_prompt(
     text = text.strip()
     if replace_characters:
         text = " ".join(text.translate(str.maketrans(replace_characters)).split())
-        # Deleted quotes leave '"Hi?", she said' as 'Hi?, she said'. Keep the sentence mark only.
+        # Deleted quotes leave '"Hi?", she said' as 'Hi?, she said', which reads as a sentence end
+        # followed by a stray comma; keep the sentence mark only.
         text = re.sub(r"([.!?\u2026])\s*[,;:]", r"\1", text)
     if text == "":
         raise ValueError("Text prompt cannot be empty")
@@ -41,14 +42,19 @@ def prepare_text_prompt(
     else:
         frames_after_eos_guess = 1
 
-    # Only meaningful for orthographies that have case.
-    if capitalize_first_letter and not text[0].isupper():
-        text = text[0].upper() + text[1:]
+    # Make sure it starts with an uppercase letter, after any opening quotes or brackets
+    # ('"hello," she said' -> '"Hello," she said'). Only meaningful for orthographies that
+    # have case; see Config.capitalize_first_letter.
+    if capitalize_first_letter:
+        start = len(text) - len(text.lstrip(_OPENERS))
+        if start < len(text) and not text[start].isupper():
+            text = text[:start] + text[start].upper() + text[start + 1 :]
 
     if append_terminal_punctuation:
         text = _ensure_terminal_punctuation(text)
 
-    # Very few tokens generate poorly, so short prompts can grow by leading spaces.
+    # The model does not perform well when there are very few tokens, so
+    # we can add empty spaces at the beginning to increase the token count.
     if pad_with_spaces_for_short_inputs and len(text.split()) < 5:
         text = " " * 8 + text
 
@@ -56,16 +62,25 @@ def prepare_text_prompt(
 
 
 _TERMINAL_PUNCTUATION = ".!?\u2026"
+# A segment ending on a decimal number, as in "... a fee of $822.95,", "... is 3.14." or, with a
+# decimal comma, "... de 822,95 €,"
+_ENDS_WITH_DECIMAL_NUMBER = re.compile(r"\d[.,]\d+\W*$")
 _WEAK_PUNCTUATION = ",;:-\u2013\u2014"
 _CLOSERS = "\"'\u201d\u2019)]\u00bb"
+_OPENERS = "\"'\u201c\u2018([\u00ab"
 
 
 def _ensure_terminal_punctuation(text: str) -> str:
-    """End the prompt with sentence-final punctuation.
+    """Make sure the prompt ends with sentence-final punctuation.
 
-    A trailing comma, colon, or dash becomes a period. Closing quotes and
-    brackets stay. A period is appended after anything else so the splitter
-    still sees a bare period token.
+    The model is trained on sentences that end with a period, a question mark
+    or an exclamation mark. Without one, the last word is often mispronounced
+    or repeated. Text that already ends with one, possibly followed by closing
+    quotes or brackets, is left alone. A trailing comma, colon or dash is
+    replaced by a period. Anything else gets a period appended after the
+    closing quote or bracket: the sentence splitter only recognizes a bare
+    period token, and a quote left alone after a period would become a chunk
+    of its own.
     """
     core = text.rstrip(_CLOSERS + " ")
     closers = text[len(core) :].strip()
@@ -76,28 +91,72 @@ def _ensure_terminal_punctuation(text: str) -> str:
     return text + "."
 
 
-def _is_decimal_period_boundary(
+# Abbreviations that always precede a name or an example, never end a sentence.
+_TITLES = {"Mr.", "Mrs.", "Ms.", "Dr.", "Prof.", "Rev.", "vs.", "e.g.", "i.e."}
+
+
+def _is_inner_punctuation(
     list_of_tokens: list[int], segment_start_idx: int, tokenizer: Tokenizer
 ) -> bool:
-    """Return True when segment_start_idx begins right after a decimal period."""
-    prefix = tokenizer.decode(list_of_tokens[:segment_start_idx])
-    suffix = tokenizer.decode(list_of_tokens[segment_start_idx:])
-    return (
-        len(prefix) >= 2
-        and prefix[-1] == "."
-        and prefix[-2].isdigit()
-        and bool(suffix)
-        and suffix[0].isdigit()
-    )
+    """Return True when the punctuation right before segment_start_idx does not end a sentence or
+    clause: it is followed by a letter or digit without a space ("3.14", "3,14" with a decimal
+    comma, "1,000", "4 p.m.", "www.kyutai.org", "jo@icloud.com"), or it ends a title that
+    precedes a name ("Dr. Miller", "e.g. this").
+
+    Only the tokens next to the boundary are decoded, so checking every sentence boundary
+    stays linear in the text length. Decoding the period together with the next token keeps
+    the space between them: in "I counted to 3. 14 people were there." the period ends a
+    sentence.
+    """
+    after = tokenizer.decode(list_of_tokens[segment_start_idx - 1 : segment_start_idx + 1])
+    if len(after) >= 2 and after[1].isalnum():
+        return True
+    window_start = max(0, segment_start_idx - 6)
+    words = tokenizer.decode(list_of_tokens[window_start:segment_start_idx]).split()
+    # The first word of the window may be cut, unless the window starts the text.
+    return bool(words) and words[-1] in _TITLES and (len(words) > 1 or window_start == 0)
+
+
+# A closing quote can span several byte tokens; bound the lookahead so the check stays linear.
+_MAX_CLOSER_TOKENS = 8
+# Characters allowed after the punctuation while skipping closers: U+FFFD is an incomplete closer.
+_CLOSERS_OR_PARTIAL = _CLOSERS + "\ufffd"
+
+
+def _skip_closers(list_of_tokens: list[int], segment_start_idx: int, tokenizer: Tokenizer) -> int:
+    """Return where the segment starting at segment_start_idx should really start: after the
+    closing quotes and brackets that directly follow the punctuation, as in "“Stop.”" or
+    "(quietly.)", so that they stay with their sentence instead of starting the next segment.
+
+    A closer like the curly quote is made of byte tokens that decode to U+FFFD on their own, so
+    the tokens are decoded together with the punctuation and the start only moves past complete
+    closers. A closer preceded by a space opens the next sentence and is left alone.
+    """
+    punctuation = tokenizer.decode(list_of_tokens[segment_start_idx - 1 : segment_start_idx])
+    start = segment_start_idx
+    stop = min(len(list_of_tokens), segment_start_idx + _MAX_CLOSER_TOKENS)
+    for end in range(segment_start_idx + 1, stop + 1):
+        window = tokenizer.decode(list_of_tokens[segment_start_idx - 1 : end])
+        after = window[len(punctuation) :]
+        if not after or any(c not in _CLOSERS_OR_PARTIAL for c in after):
+            break
+        if "\ufffd" not in after:
+            start = end
+    return start
 
 
 def _find_boundary_indices(
     list_of_tokens: list[int],
     boundary_tokens: list[int],
     tokenizer: Tokenizer | None = None,
-    skip_decimal_periods: bool = False,
+    skip_inner_punctuation: bool = False,
 ) -> list[int]:
-    """Return split positions. The first is 0 and the last is len(tokens)."""
+    """Find token indices where text should be split based on boundary tokens.
+
+    Returns a list of boundary positions used to slice segments. Each consecutive
+    pair (indices[i], indices[i+1]) defines one segment. The first element is
+    always 0 and the last is always len(list_of_tokens).
+    """
     boundary_set = set(boundary_tokens)
     indices = [0]
     previous_was_boundary = False
@@ -107,13 +166,15 @@ def _find_boundary_indices(
         else:
             if previous_was_boundary:
                 if (
-                    skip_decimal_periods
+                    skip_inner_punctuation
                     and tokenizer is not None
-                    and _is_decimal_period_boundary(list_of_tokens, idx, tokenizer)
+                    and _is_inner_punctuation(list_of_tokens, idx, tokenizer)
                 ):
                     previous_was_boundary = False
                     continue
-                indices.append(idx)
+                start = idx if tokenizer is None else _skip_closers(list_of_tokens, idx, tokenizer)
+                if start < len(list_of_tokens):
+                    indices.append(start)
             previous_was_boundary = False
     indices.append(len(list_of_tokens))
     return indices
@@ -154,16 +215,15 @@ def split_into_best_sentences(
     tokens = tokenizer(text_to_generate)
     list_of_tokens = tokens[0].tolist()
 
-    # The first id of a SentencePiece probe is the leading ▁ piece, not punctuation.
     _, *end_of_sentence_tokens = tokenizer(".!...?")[0].tolist()
     sentence_boundaries = _find_boundary_indices(
-        list_of_tokens, end_of_sentence_tokens, tokenizer, skip_decimal_periods=True
+        list_of_tokens, end_of_sentence_tokens, tokenizer, skip_inner_punctuation=True
     )
     nb_tokens_and_sentences = _segments_from_boundaries(
         list_of_tokens, sentence_boundaries, tokenizer
     )
 
-    # Sub-split oversized sentences on commas, semicolons, and colons.
+    # Sub-split oversized sentences on commas, semicolons, and colons to prevent skipped words
     _, *fallback_tokens = tokenizer(",;:")[0].tolist()
     refined_segments = []
     for nb_tokens, text in nb_tokens_and_sentences:
@@ -171,12 +231,26 @@ def split_into_best_sentences(
             refined_segments.append((nb_tokens, text))
         else:
             sub_tokens = tokenizer(text.strip())[0].tolist()
-            sub_boundaries = _find_boundary_indices(sub_tokens, fallback_tokens)
+            sub_boundaries = _find_boundary_indices(
+                sub_tokens, fallback_tokens, tokenizer, skip_inner_punctuation=True
+            )
             sub_segments = _segments_from_boundaries(sub_tokens, sub_boundaries, tokenizer)
             if len(sub_segments) > 1:
                 refined_segments.extend(sub_segments)
             else:
                 refined_segments.append((nb_tokens, text))
+
+    # Never end a chunk on a decimal number: "... $822.95," would become the chunk "... $822.95."
+    # and the model takes the decimal point for the sentence end, stopping before the decimals.
+    # Such a segment stays with the next one.
+    glued_segments: list[tuple[int, str]] = []
+    for nb_tokens, text in refined_segments:
+        if glued_segments and _ENDS_WITH_DECIMAL_NUMBER.search(glued_segments[-1][1]):
+            prev_tokens, prev_text = glued_segments[-1]
+            glued_segments[-1] = (prev_tokens + nb_tokens, prev_text.rstrip() + " " + text.strip())
+        else:
+            glued_segments.append((nb_tokens, text))
+    refined_segments = glued_segments
 
     max_nb_tokens_in_a_chunk = max_tokens
     chunks = []
