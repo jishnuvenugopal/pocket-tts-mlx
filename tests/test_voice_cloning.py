@@ -24,7 +24,7 @@ def _model(config_name: str) -> TTSModel:
 
 
 @pytest.mark.parametrize("config_name", ["english.yaml", "b6369a24.yaml"])
-def test_encode_audio_returns_batch_frames_and_model_width(config_name: str):
+def test_encode_audio_returns_batch_frames_and_model_width(config_name: str, no_cached_tokenizer):
     model = _model(config_name)
     sample_rate = model.config.mimi.sample_rate
     audio = mx.zeros((1, 1, sample_rate))
@@ -36,7 +36,7 @@ def test_encode_audio_returns_batch_frames_and_model_width(config_name: str):
     assert conditioning.shape[2] == model.config.flow_lm.transformer.d_model
 
 
-def test_audio_prompt_fills_the_flow_lm_state():
+def test_audio_prompt_fills_the_flow_lm_state(no_cached_tokenizer):
     model = _model("english.yaml")
     sample_rate = model.config.mimi.sample_rate
     rng = np.random.default_rng(0)

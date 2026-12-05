@@ -31,7 +31,7 @@ def _assemble(stem: str) -> TTSModel:
 
 
 @pytest.mark.parametrize("stem", SMALL)
-def test_small_configs_build_with_their_options(stem: str):
+def test_small_configs_build_with_their_options(stem: str, no_cached_tokenizer):
     config = load_config(CONFIG_DIR / f"{stem}.yaml")
     model = _assemble(stem)
     flow = model.flow_lm
@@ -53,7 +53,7 @@ def test_small_configs_build_with_their_options(stem: str):
 
 
 @pytest.mark.parametrize("stem", ["english_7m_2026-10", "english_2m_2026-10"])
-def test_small_model_takes_a_generation_step_on_random_weights(stem: str):
+def test_small_model_takes_a_generation_step_on_random_weights(stem: str, no_cached_tokenizer):
     model = _assemble(stem)
     state = init_states(model.flow_lm, batch_size=1, sequence_length=64)
     text = model.flow_lm.conditioner(model.flow_lm.conditioner.prepare("Hello there."))
@@ -89,6 +89,6 @@ def test_grouped_query_attention_matches_explicitly_repeated_heads():
     assert np.allclose(np.array(out_gqa), np.array(out_full), atol=1e-5)
 
 
-def test_loader_takes_the_config_eos_threshold_unless_given():
+def test_full_size_config_keeps_the_default_eos_threshold():
     config = load_config(CONFIG_DIR / "english.yaml")
     assert config.default_eos_threshold == -4.0

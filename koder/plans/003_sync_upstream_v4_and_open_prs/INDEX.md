@@ -28,7 +28,7 @@ Weight-free slices (S1, S2) run before V0 and S0, because they need no downloads
 - **S1 done** (`2a3abcc`). The real-model check is offline, `english` + `alba` at temperature 0, plain sentence with a decimal: `HEAD` and `v0.3.0` produce bit-identical audio, so the voice-state check accepts the published states. The CLI writes through soundfile, so the WAV header fix only affects `stream_audio_chunks` callers.
 - **V0 weight-free half done**: `tests/test_voice_cloning.py` runs `_encode_audio` and a full audio-prompt state on random weights. It fails on the 0.2.1 transpose and passes now. A real WAV clone still waits on the gated `kyutai/pocket-tts` repo: the owner's token gets `GatedRepoError`, so the owner must accept its terms on Hugging Face.
 - **S0 approach**: run the `a228e82` source through the existing `../parity/upstream-41cbc84-venv` (torch already installed). Do not build a new 900 MB venv. Keep the source checkout next to it, outside the repo, and print `pocket_tts.__file__` and the torch version before trusting any parity number.
-- **Downloads still needed** from `kyutai/pocket-tts-without-voice-cloning`, about 1.1 GB: `english` (`english_2026-10`), `english_2026-09_2` and `english_2026-10_wer_rl` at 219 MB each; 18m ×2 at 111.7 MB; 7m ×2 at 66.5 MB; 2m ×2 at 46.7 MB; plus small voice states.
+- **Downloaded** (5 Dec 2026, owner approved) from `kyutai/pocket-tts-without-voice-cloning`, about 1.1 GB: `english` (`english_2026-10`), `english_2026-09_2` and `english_2026-10_wer_rl` at 219 MB each; 18m ×2 at 111.7 MB; 7m ×2 at 66.5 MB; 2m ×2 at 46.7 MB; plus small voice states.
 
 - **S0 done**: the upstream source is at `../parity/upstream-a228e82-src`, run through `upstream-41cbc84-venv` (torch 2.14.1); `pocket_tts.__file__` resolves to the checkout. The owner approved the downloads, and about 1.1 GB is now cached.
 - **S3 done**: `english` (now `english_2026-10`), `english_2026-09_2`, `english_2026-10` and `english_2026-10_wer_rl`, with the voice pin moved to `0fc1853`.
@@ -47,7 +47,11 @@ Weight-free slices (S1, S2) run before V0 and S0, because they need no downloads
 - **S4 done**: all six small configs load under the strict weight walker, and full-size MLX output is bit-identical before and after S4. Parity on two texts per model (temperature 0, same lengths everywhere):
   - 7m, 7m_refl, 2m and 2m_refl: corr 0.999–1.00000 (2m SNR 74–77 dB).
   - 18m and 18m_refl on "Hello world! I am Kyutai's pocket TTS…": corr 1.00000.
-  - 18m and 18m_refl on "The quick brown fox… 3.14 meters away.": corr only 0.854 and 0.964. This is float drift, not a model mismatch. The step-0 latent differs by 2.5e-6 (relative) and the difference grows smoothly to about 1e-3 by step 29. MLX CPU vs GPU on 18m_refl differs by the same amount (0.980). Torch does not change with its thread count, so torch alone shows no sensitivity. This text misses the ≥ 0.995 bar for the 18m size; the owner accepts or rejects that.
+  - 18m and 18m_refl on two ordinary sentences ("She sells sea shells…", "Please call me back…"): corr 1.00000, SNR 52–81 dB, normal lengths.
+  - 18m and 18m_refl on "The quick brown fox… 3.14 meters away.": corr 0.854 and 0.964. This is the models' own sensitivity, not a port bug:
+    - The per-step latent error early on is the same size as for 7m and `english` (median 4e-6 relative).
+    - Upstream torch drifts from itself by the same amount when 3e-6 relative noise is added at every step: corr 0.97 (18m), 0.83 (18m_refl), 0.992 (7m), 0.99999 (`english`).
+    - A single nudge at step 0 does not do it; float differences that enter at every step do.
 
 ## Capability Statement
 
