@@ -22,6 +22,15 @@ The owner approved this plan as written ("plans are good") and asked to start fi
 
 Weight-free slices (S1, S2) run before V0 and S0, because they need no downloads.
 
+## Progress (5 Dec 2026)
+
+- **S2 done** (`1926df6`): the port's `text_chunking.py` equals upstream `a228e82` except for a local `Tokenizer` protocol. Upstream's 34 chunker tests pass. They skip when the english `tokenizer.json` is not cached. A SentencePiece spot check (`tokenizer.model`) handles decimals, titles, URLs and emails. It does not split after `"Stop."` with a closing quote, because SentencePiece merges `."` into one token. That is unchanged from 0.3.0.
+- **S1 done** (`2a3abcc`). The real-model check is offline, `english` + `alba` at temperature 0, plain sentence with a decimal: `HEAD` and `v0.3.0` produce bit-identical audio, so the voice-state check accepts the published states. The CLI writes through soundfile, so the WAV header fix only affects `stream_audio_chunks` callers.
+- **V0 weight-free half done**: `tests/test_voice_cloning.py` runs `_encode_audio` and a full audio-prompt state on random weights. It fails on the 0.2.1 transpose and passes now. A real WAV clone still waits on the gated `kyutai/pocket-tts` repo: the owner's token gets `GatedRepoError`, so the owner must accept its terms on Hugging Face.
+- The parity check is not run yet for S1 and S2. All other tests are weight-free.
+- **S0 approach**: run the `a228e82` source through the existing `../parity/upstream-41cbc84-venv` (torch already installed). Do not build a new 900 MB venv. Keep the source checkout next to it, outside the repo, and print `pocket_tts.__file__` and the torch version before trusting any parity number.
+- **Downloads still needed** from `kyutai/pocket-tts-without-voice-cloning`, about 1.1 GB: `english` (`english_2026-10`), `english_2026-09_2` and `english_2026-10_wer_rl` at 219 MB each; 18m ×2 at 111.7 MB; 7m ×2 at 66.5 MB; 2m ×2 at 46.7 MB; plus small voice states.
+
 ## Capability Statement
 
 `pocket-tts-mlx` `0.4.0` loads every upstream inference config at the target SHA, including the new default `english` (`english_2026-10`). It matches upstream at temperature 0. It chunks text the way upstream does, and voice cloning from a WAV works. Useful work from the external PRs lands on top, with credit.
