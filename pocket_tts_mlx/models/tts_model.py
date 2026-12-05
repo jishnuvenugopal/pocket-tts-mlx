@@ -671,9 +671,9 @@ class TTSModel(nn.Module):
     ) -> Dict:
         return self.get_state_for_audio_prompt(audio_conditioning, truncate)
 
-    def _flow_state_modules(self) -> set[str]:
-        """Module names a voice state is allowed to fill."""
-        return set(init_states(self.flow_lm, batch_size=1, sequence_length=1))
+    def _flow_state_modules(self) -> Dict:
+        """Empty FlowLM state: the modules and cache shapes a voice state must match."""
+        return init_states(self.flow_lm, batch_size=1, sequence_length=0)
 
     def get_state_for_audio_prompt(
         self, audio_conditioning: Union[Path, str, mx.array], truncate: bool = False

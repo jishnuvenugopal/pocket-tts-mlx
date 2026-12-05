@@ -5,6 +5,11 @@ weights_path_without_voice_cloning: hf://kyutai/pocket-tts-without-voice-cloning
 # Human evals preferred this model at 0.3 (equal WER/similarity/speech rate).
 default_temperature: 0.3
 
+# Replace characters that are absent from the training data.
+replace_characters:
+  '’': "'"
+  '‘': "'"
+
 
 flow_lm:
   insert_bos_before_voice: true

@@ -146,3 +146,31 @@ def test_strict_bundle_rejects_missing_shape_and_unplaceable_keys():
 
     assign_bundle_weights(model, _matching_bundle(model))
     assert tuple(model.proj.weight.shape) == (3, 2)
+
+
+def _expected(num_heads: int = 2, head_dim: int = 2) -> dict:
+    return {MODULE: {"cache": mx.zeros((2, 1, 0, num_heads, head_dim))}}
+
+
+def test_state_of_this_model_passes_the_model_check(tmp_path: Path):
+    path = tmp_path / "voice.safetensors"
+    _save(path, {f"{MODULE}/cache": np.zeros((2, 1, 8, 2, 2), dtype=np.float32)})
+    state = import_flow_state(path, _expected())
+    assert tuple(state[MODULE]["cache"].shape) == (2, 1, 8, 2, 2)
+
+
+def test_state_with_other_head_shape_is_rejected(tmp_path: Path):
+    # Upstream #450: a state exported by a model of another size.
+    path = tmp_path / "voice.safetensors"
+    _save(path, {f"{MODULE}/cache": np.zeros((2, 1, 8, 4, 2), dtype=np.float32)})
+    with pytest.raises(ValueError, match="not a voice state of this model"):
+        import_flow_state(path, _expected())
+
+
+def test_state_missing_a_layer_is_rejected(tmp_path: Path):
+    path = tmp_path / "voice.safetensors"
+    _save(path, {f"{MODULE}/cache": np.zeros((2, 1, 8, 2, 2), dtype=np.float32)})
+    expected = _expected()
+    expected["transformer.layers.1.self_attn"] = expected[MODULE]
+    with pytest.raises(ValueError, match="it has no transformer.layers.1.self_attn"):
+        import_flow_state(path, expected)

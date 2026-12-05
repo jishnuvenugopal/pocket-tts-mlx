@@ -91,12 +91,17 @@ def is_safetensors_source(source: str | Path) -> bool:
     return text.endswith(".safetensors")
 
 
-def import_flow_state(path: str | Path, valid_modules: set[str]) -> Dict[str, Dict[str, mx.array]]:
+def import_flow_state(
+    path: str | Path, valid_modules: set[str] | Dict[str, Dict[str, mx.array]]
+) -> Dict[str, Dict[str, mx.array]]:
     """Load a voice safetensors file into FlowLM streaming state.
 
     Published states store `offset` and `pad`. This port still addresses the
     cache with `current_end`, so `offset` becomes a zero vector of that length
     and a zero `pad` is dropped. A legacy `current_end` tensor is kept as stored.
+
+    `valid_modules` is either the module names the state may fill or, to also
+    reject a state exported by another model, that model's `init_states()`.
     """
     tensors = load_safetensors_to_numpy(path)
     if not tensors:
@@ -122,7 +127,37 @@ def import_flow_state(path: str | Path, valid_modules: set[str]) -> Dict[str, Di
             bucket["current_end"] = mx.zeros((offset,), dtype=mx.int64)
             continue
         bucket[field] = mx.array(np.asarray(tensor))
+    if isinstance(valid_modules, dict):
+        _check_flow_state(state, valid_modules, path)
     return state
+
+
+def _check_flow_state(
+    state: Dict[str, Dict[str, mx.array]],
+    expected: Dict[str, Dict[str, mx.array]],
+    source: str | Path,
+) -> None:
+    """Fail on a state exported with a model of another size (upstream #450).
+
+    Otherwise attention fails at the first step or, when the state has more
+    layers, the extra ones are silently ignored.
+    """
+    error = f"{source} is not a voice state of this model"
+    hint = "a voice state only works with the model that exported it, re-export it"
+    missing = sorted(expected.keys() - state.keys())
+    extra = sorted(state.keys() - expected.keys())
+    if missing or extra:
+        what = f"it has no {missing[0]}" if missing else f"this model has no {extra[0]}"
+        raise ValueError(f"{error}: {what} ({hint})")
+    for name, module_state in expected.items():
+        want, got = module_state["cache"].shape, state[name].get("cache")
+        # Only the time axis (dim 2) depends on the voice.
+        if got is None or tuple(got.shape[:2]) != tuple(want[:2]) or tuple(got.shape[3:]) != tuple(want[3:]):
+            shape = None if got is None else list(got.shape)
+            raise ValueError(
+                f"{error}: {name}/cache has shape {shape}, this model needs "
+                f"[2, 1, _, {want[3]}, {want[4]}] ({hint})"
+            )
 
 
 def load_safetensors_to_numpy(path: Union[str, Path]) -> Dict[str, np.ndarray]:

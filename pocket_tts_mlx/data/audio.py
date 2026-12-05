@@ -62,6 +62,7 @@ class StreamingWAVWriter:
         self.sample_rate = sample_rate
         self.wave_writer = None
         self.first_chunk_buffer = []
+        self.is_seekable = _is_seekable(output_stream)
 
     def write_header(self, sample_rate: int):
         """Write a placeholder WAV header for streaming output."""
@@ -69,7 +70,9 @@ class StreamingWAVWriter:
         self.wave_writer.setnchannels(1)
         self.wave_writer.setsampwidth(2)
         self.wave_writer.setframerate(sample_rate)
-        self.wave_writer.setnframes(1_000_000_000)
+        if not self.is_seekable:
+            # An unseekable stream (stdout, a socket) cannot patch the header afterwards.
+            self.wave_writer.setnframes(1_000_000_000)
 
     def write_pcm_data(self, audio_chunk: Any):
         """Write a chunk of float audio as int16 PCM."""
@@ -98,19 +101,36 @@ class StreamingWAVWriter:
             self.first_chunk_buffer = None
 
     def finalize(self):
-        """Finalize WAV stream with short silence and close file."""
-        self._flush()
-        silence_duration_sec = 0.2
-        num_silence_samples = int(self.sample_rate * silence_duration_sec)
-        self.wave_writer.writeframesraw(bytes(num_silence_samples * 2))
-        if self.wave_writer:
-            self.wave_writer._patchheader = lambda: None
-            self.wave_writer.close()
+        """Finalize WAV stream with short silence and close the writer."""
+        writer = self.wave_writer
+        if writer is None:
+            raise RuntimeError("write_header() must be called before finalize()")
+        try:
+            self._flush()
+            silence_duration_sec = 0.2
+            num_silence_samples = int(self.sample_rate * silence_duration_sec)
+            writer.writeframesraw(bytes(num_silence_samples * 2))
+        finally:
+            # Close even when the stream broke: an unclosed writer patches the header from
+            # its __del__, after the caller closed the stream.
+            if not self.is_seekable:
+                writer._patchheader = lambda: None
+            writer.close()
 
 
 def is_file_like(obj):
     """Return True for file-like objects that support write and close."""
     return all(hasattr(obj, attr) for attr in ["write", "close"])
+
+
+def _is_seekable(obj) -> bool:
+    seekable = getattr(obj, "seekable", None)
+    if seekable is not None:
+        try:
+            return bool(seekable())
+        except OSError:
+            return False
+    return all(hasattr(obj, attr) for attr in ("seek", "tell"))
 
 
 def stream_audio_chunks(
@@ -131,9 +151,12 @@ def stream_audio_chunks(
             writer = StreamingWAVWriter(f, sample_rate)
             writer.write_header(sample_rate)
 
-        for chunk in audio_chunks:
+        try:
+            for chunk in audio_chunks:
+                if path is not None:
+                    writer.write_pcm_data(chunk)
+        finally:
+            # Also when the generation fails or is interrupted: the header then gives the
+            # length of the audio written so far.
             if path is not None:
-                writer.write_pcm_data(chunk)
-
-        if path is not None:
-            writer.finalize()
+                writer.finalize()
