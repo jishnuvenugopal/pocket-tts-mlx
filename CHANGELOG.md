@@ -21,6 +21,10 @@ Syncing with upstream Pocket TTS `a228e82` (v4.0.1 and later).
 - Text chunking follows upstream. Decimal numbers, decimal commas, times, URLs, emails, and titles such as "Dr." no longer end a chunk, and closing quotes stay with their sentence.
 - Curly apostrophes, and dashes in some languages, are replaced before generation, as in upstream configs.
 
+### Performance
+
+- Faster generation: about 1.4x for `english` and 2.4x for the 7m and 2m models (5.3 s of audio: 719 to 513 ms, 1756 to 714 ms, 842 to about 355 ms). Mimi cache writes are vectorized, attention and RoPE use MLX's fused kernels, and each generated frame needs one device sync instead of two. Temperature-0 output is unchanged, or equal to upstream within float tolerance. From PRs #6, #7, and #8 by 2b3pro.
+
 ### Fixed
 
 - Loading a voice state exported by another model now fails with a clear error.

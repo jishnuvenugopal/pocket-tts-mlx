@@ -70,6 +70,20 @@ Weight-free slices (S1, S2) run before V0 and S0, because they need no downloads
   - Weight-free tests fail when the key is ignored.
   - PR #9's CLI `--temperature` already existed, so only `--seed` is new.
 
+- **P2 done** (PRs #6, #7, #8, reimplemented with credit, one commit each).
+  - #6 (`9208969`): Mimi cache writes are one `mx.put_along_axis` per tensor instead of a Python loop with a device read per frame. Output bit-identical on all 19 parity cases.
+  - #7 (`0256974`): `mx.fast.scaled_dot_product_attention` (FlowLM `mask="causal"`, GQA without repeating keys; Mimi boolean window mask) and `mx.fast.rope` per tensor, per-row offsets for Mimi. RoPE passes periods computed in double precision: with `base=` alone the kernel's error against float64 is twice the manual code's (1.0e-3 vs 5.1e-4 at step 3000). Parity stays at its earlier level; the chaotic 18m fox sentence moves within its known spread (0.86 / 0.95).
+  - #8 (`46f5f07`): the Mimi decode is built before EOS is read, and one `mx.eval(is_eos, audio)` per frame replaces two syncs. Output bit-identical to #7 on all 19 cases.
+  - Warm median for 5.3 s of audio at temperature 0 (`koder/docs/parity-scripts/bench.py`, Apple M1 Pro, MLX 0.32.3):
+
+    | Model | Before | #6 | #7 | #8 | Speed-up |
+    |---|---|---|---|---|---|
+    | `english` | 719 ms (7.3x RT) | 673 | 536 | 513 (10.3x RT) | 1.40x |
+    | 7m | 1756 ms (3.1x RT) | 968 | 749 | 714 (7.5x RT) | 2.46x |
+    | 2m | 842 ms (6.2x RT) | 635 | 355 | ~355 (14.6x RT) | 2.37x |
+
+    #8 was measured as an interleaved A/B against #7 (three runs each): about 4% on `english`, within noise on 2m.
+
 ## Capability Statement
 
 `pocket-tts-mlx` `0.4.0` loads every upstream inference config at the target SHA, including the new default `english` (`english_2026-10`). It matches upstream at temperature 0. It chunks text the way upstream does, and voice cloning from a WAV works. Useful work from the external PRs lands on top, with credit.

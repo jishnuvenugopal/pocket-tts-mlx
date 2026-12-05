@@ -36,3 +36,4 @@ Run upstream from source through the existing venv instead of a second venv:
 
 - `parity-scripts/fetch_a228e82.py` downloads the no-cloning weights, tokenizers, and `alba` states for the new English configs.
 - `parity-scripts/parity_a228e82.sh OUTDIR` runs seven temperature-0 cases (torch vs MLX) and prints `compare.py` results.
+- `parity-scripts/bench.py REPO LABEL OUT.json [models...]` times warm generation (one warm-up, median of five) for `english`, 7m and 2m by default. Point `REPO` at a `git archive` copy of another commit for an A/B; interleave runs, since single runs vary by up to 15%.
