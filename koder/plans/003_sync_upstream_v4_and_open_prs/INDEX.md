@@ -44,6 +44,11 @@ Weight-free slices (S1, S2) run before V0 and S0, because they need no downloads
   | `french`/estelle | 0.99991 |
   | `german`/juergen | 0.99997 |
 
+- **S4 done**: all six small configs load under the strict weight walker, and full-size MLX output is bit-identical before and after S4. Parity on two texts per model (temperature 0, same lengths everywhere):
+  - 7m, 7m_refl, 2m and 2m_refl: corr 0.999–1.00000 (2m SNR 74–77 dB).
+  - 18m and 18m_refl on "Hello world! I am Kyutai's pocket TTS…": corr 1.00000.
+  - 18m and 18m_refl on "The quick brown fox… 3.14 meters away.": corr only 0.854 and 0.964. This is float drift, not a model mismatch. The step-0 latent differs by 2.5e-6 (relative) and the difference grows smoothly to about 1e-3 by step 29. MLX CPU vs GPU on 18m_refl differs by the same amount (0.980). Torch does not change with its thread count, so torch alone shows no sensitivity. This text misses the ≥ 0.995 bar for the 18m size; the owner accepts or rejects that.
+
 ## Capability Statement
 
 `pocket-tts-mlx` `0.4.0` loads every upstream inference config at the target SHA, including the new default `english` (`english_2026-10`). It matches upstream at temperature 0. It chunks text the way upstream does, and voice cloning from a WAV works. Useful work from the external PRs lands on top, with credit.

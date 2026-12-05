@@ -7,7 +7,7 @@ from pocket_tts_mlx.utils.config import load_config
 
 CONFIG_DIR = Path(pocket_tts_mlx.__file__).parent / "config"
 
-# Upstream pocket_tts/config at a228e82 (full-size models), plus the v0.2.1 regression file.
+# Upstream pocket_tts/config at a228e82, plus the v0.2.1 regression file.
 EXPECTED_CONFIGS = {
     "b6369a24.yaml",
     "dutch.yaml",
@@ -21,6 +21,12 @@ EXPECTED_CONFIGS = {
     "english_2026-09_24l.yaml",
     "english_2026-10.yaml",
     "english_2026-10_wer_rl.yaml",
+    "english_18m_2026-10.yaml",
+    "english_18m_refl_2026-10.yaml",
+    "english_7m_2026-10.yaml",
+    "english_7m_refl_2026-10.yaml",
+    "english_2m_2026-10.yaml",
+    "english_2m_refl_2026-10.yaml",
     "english_drifting_26-09.yaml",
     "french.yaml",
     "french_24l.yaml",

@@ -77,10 +77,13 @@ class LUTConditioner(BaseConditioner):
         dim: int,
         output_dim: int,
         tokenizer: str = "sentencepiece",
+        rank: int | None = None,
     ):
         super().__init__(dim=dim, output_dim=output_dim)
         self.tokenizer = build_tokenizer(n_bins, tokenizer_path, tokenizer)
-        self.embed = nn.Embedding(n_bins + 1, self.dim)
+        # A low-rank table holds rank-wide embeddings and projects them to dim.
+        self.embed = nn.Embedding(n_bins + 1, rank or self.dim)
+        self.proj = None if rank is None else nn.Linear(rank, self.dim, bias=False)
 
     def prepare(self, x: str) -> TokenizedText:
         """Tokenize raw text into TokenizedText."""
@@ -88,4 +91,5 @@ class LUTConditioner(BaseConditioner):
 
     def _get_condition(self, inputs: TokenizedText) -> mx.array:
         """Embed token ids into conditioning vectors."""
-        return self.embed(inputs.tokens)
+        x = self.embed(inputs.tokens)
+        return x if self.proj is None else self.proj(x)

@@ -34,6 +34,12 @@ def drifting_decode(v_t, x_0: mx.array, num_steps: int = 1) -> mx.array:
     return v_t(x_0)
 
 
+def pointwise_decode(v_t, x_0: mx.array, num_steps: int = 1) -> mx.array:
+    """One-step head without time conditions, LSD-style: the noise plus the head's output."""
+    del num_steps
+    return x_0 + v_t(x_0)
+
+
 def ot_decode(v_t, x_0: mx.array, num_steps: int = 16) -> mx.array:
     """Euler integration of a one-time-condition flow."""
     current = x_0
@@ -58,6 +64,7 @@ class FlowLMModel(nn.Module):
         dtype=None,
         insert_bos_before_voice: bool = False,
         flow_type: str = "lsd",
+        z_dim: int | None = None,
     ):
         super().__init__()
         self.flow_type = flow_type
@@ -79,18 +86,21 @@ class FlowLMModel(nn.Module):
         self.input_linear = nn.Linear(ldim, dim, bias=False)
         self.transformer = transformer
         self.out_norm = nn.LayerNorm(dim, eps=1e-5)
-        self.out_eos = nn.Linear(dim, 1)
+        # Small models project the backbone output to z_dim before the sampler and EOS heads.
+        self.z_proj = None if z_dim is None else nn.Linear(dim, z_dim, bias=False)
+        self.out_eos = nn.Linear(z_dim or dim, 1)
 
     @classmethod
     def from_pydantic_config(cls, config: FlowLMConfig, latent_dim: int):
         d_model = config.transformer.d_model
-        flow_mlp = SimpleMLPAdaLN.from_pydantic_config(config, latent_dim, d_model)
+        flow_mlp = SimpleMLPAdaLN.from_pydantic_config(config, latent_dim, config.z_dim or d_model)
         conditioner = LUTConditioner(
             n_bins=config.lookup_table.n_bins,
             tokenizer_path=str(config.lookup_table.tokenizer_path),
             dim=config.lookup_table.dim,
             output_dim=d_model,
             tokenizer=config.lookup_table.tokenizer,
+            rank=config.lookup_table.rank,
         )
         transformer = StreamingTransformer.from_pydantic_config(config.transformer)
         return cls(
@@ -102,6 +112,7 @@ class FlowLMModel(nn.Module):
             dtype=getattr(mx, config.dtype),
             insert_bos_before_voice=config.insert_bos_before_voice,
             flow_type=config.flow.type,
+            z_dim=config.z_dim,
         )
 
     def __call__(
@@ -141,6 +152,8 @@ class FlowLMModel(nn.Module):
             decode = ot_decode
         elif self.flow_type == "drifting":
             decode = drifting_decode
+        elif self.flow_type == "pointwise":
+            decode = pointwise_decode
         else:
             raise ValueError(f"Unknown flow type: {self.flow_type}")
         output = decode(conditioned_flow, noise, lsd_decode_steps)
@@ -152,6 +165,8 @@ class FlowLMModel(nn.Module):
         transformer_out = self.transformer(input_, model_state)
         transformer_out = self.out_norm(transformer_out)
         transformer_out = transformer_out[:, -sequence.shape[1]:]
+        if self.z_proj is not None:
+            transformer_out = self.z_proj(transformer_out)
         return transformer_out
 
     def _sample_next_latent(

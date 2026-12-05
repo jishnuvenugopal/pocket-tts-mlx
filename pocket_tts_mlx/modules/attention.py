@@ -107,26 +107,35 @@ def complete_mimi_kv(cache: mx.array, end_offset: mx.array, k: mx.array, v: mx.a
 
 class StreamingMultiheadAttention(StatefulModule):
     """Streaming multi-head attention with causal masking and RoPE."""
-    def __init__(self, embed_dim: int, num_heads: int, rope: RotaryEmbedding):
+    def __init__(
+        self,
+        embed_dim: int,
+        num_heads: int,
+        rope: RotaryEmbedding,
+        attn_dim: int | None = None,
+        num_kv_heads: int | None = None,
+    ):
         super().__init__()
         self.embed_dim = embed_dim
         self.rope = rope
         self.num_heads = num_heads
+        # Queries and the attention output are attn_dim wide (embed_dim by default). Keys and
+        # values have num_kv_heads heads (num_heads by default), each shared by
+        # num_heads // num_kv_heads query heads (grouped-query attention); the cache holds those.
+        self.attn_dim = attn_dim or embed_dim
+        self.num_kv_heads = num_kv_heads or num_heads
+        assert self.attn_dim % num_heads == 0 and num_heads % self.num_kv_heads == 0
+        self.dim_per_head = self.attn_dim // num_heads
 
-        out_dim = embed_dim
-        num_kv = num_heads
-        kv_dim = (embed_dim // num_heads) * num_kv
-        out_dim += 2 * kv_dim
-
-        self.in_proj = nn.Linear(embed_dim, out_dim, bias=False)
-        self.out_proj = nn.Linear(embed_dim, embed_dim, bias=False)
+        kv_dim = self.dim_per_head * self.num_kv_heads
+        self.in_proj = nn.Linear(embed_dim, self.attn_dim + 2 * kv_dim, bias=False)
+        self.out_proj = nn.Linear(self.attn_dim, embed_dim, bias=False)
 
     def init_state(self, batch_size: int, sequence_length: int) -> Dict[str, mx.array]:
         """Initialize empty KV cache for streaming decoding."""
-        dim_per_head = self.embed_dim // self.num_heads
         initial_current_end = mx.zeros((0,), dtype=mx.int64)
         cache = mx.full(
-            (2, batch_size, sequence_length, self.num_heads, dim_per_head),
+            (2, batch_size, sequence_length, self.num_kv_heads, self.dim_per_head),
             mx.nan,
         )
         return {"current_end": initial_current_end, "cache": cache}
@@ -155,12 +164,12 @@ class StreamingMultiheadAttention(StatefulModule):
 
         projected = self.in_proj(query)
         b, t, _ = projected.shape
-        d = self.embed_dim // self.num_heads
-        packed = projected.reshape(b, t, 3, self.num_heads, d)
-        q, k, v = mx.split(packed, 3, axis=2)
-        q = q.squeeze(2)
-        k = k.squeeze(2)
-        v = v.squeeze(2)
+        d = self.dim_per_head
+        # Split (b, t, q + 2 * kv) into q (b, t, h, d) and k, v (b, t, h_kv, d).
+        q = projected[..., : self.attn_dim].reshape(b, t, self.num_heads, d)
+        kv = projected[..., self.attn_dim :].reshape(b, t, 2, self.num_kv_heads, d)
+        k = kv[:, :, 0]
+        v = kv[:, :, 1]
         q, k = self._apply_rope(q, k, state)
         k, v = self._complete_kv(k, v, state)
 
@@ -170,6 +179,10 @@ class StreamingMultiheadAttention(StatefulModule):
         q = mx.transpose(q, (0, 2, 1, 3))
         k = mx.transpose(k, (0, 2, 1, 3))
         v = mx.transpose(v, (0, 2, 1, 3))
+        if self.num_kv_heads != self.num_heads:
+            # Same order as torch repeat_interleave: each kv head serves consecutive query heads.
+            k = mx.repeat(k, self.num_heads // self.num_kv_heads, axis=1)
+            v = mx.repeat(v, self.num_heads // self.num_kv_heads, axis=1)
 
         scale = 1.0 / mx.sqrt(mx.array(d, dtype=mx.float32))
         scores = mx.matmul(q, mx.transpose(k, (0, 1, 3, 2))) * scale

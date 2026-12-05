@@ -35,6 +35,8 @@ class StreamingTransformerLayer(nn.Module):
         rope: RotaryEmbedding,
         layer_scale: float | None = None,
         attention_kind: str = "mimi",
+        attn_dim: int | None = None,
+        num_kv_heads: int | None = None,
     ):
         super().__init__()
         if attention_kind == "mimi":
@@ -43,7 +45,11 @@ class StreamingTransformerLayer(nn.Module):
             )
         else:
             self.self_attn = StreamingMultiheadAttention(
-                rope=rope, embed_dim=d_model, num_heads=num_heads
+                rope=rope,
+                embed_dim=d_model,
+                num_heads=num_heads,
+                attn_dim=attn_dim,
+                num_kv_heads=num_kv_heads,
             )
 
         self.norm1 = nn.LayerNorm(d_model, eps=1e-5)
@@ -91,9 +97,11 @@ class StreamingTransformer(nn.Module):
         context: int | None = None,
         max_period: float = 10_000.0,
         kind: str = "mimi",
+        attn_dim: int | None = None,
+        num_kv_heads: int | None = None,
     ):
         super().__init__()
-        assert d_model % num_heads == 0
+        assert (attn_dim or d_model) % num_heads == 0
         self.max_period = max_period
         self.rope = RotaryEmbedding(max_period=max_period)
 
@@ -108,12 +116,14 @@ class StreamingTransformer(nn.Module):
                     rope=self.rope,
                     layer_scale=layer_scale,
                     attention_kind=kind,
+                    attn_dim=attn_dim,
+                    num_kv_heads=num_kv_heads,
                 )
             )
 
     @classmethod
     def from_pydantic_config(cls, config: FlowLMTransformerConfig):
-        dim_feedforward = int(config.d_model * config.hidden_scale)
+        dim_feedforward = config.dim_feedforward or int(config.d_model * config.hidden_scale)
         return cls(
             d_model=config.d_model,
             num_heads=config.num_heads,
@@ -121,6 +131,8 @@ class StreamingTransformer(nn.Module):
             dim_feedforward=dim_feedforward,
             max_period=float(config.max_period),
             kind="flow_lm",
+            attn_dim=config.attn_dim,
+            num_kv_heads=config.num_kv_heads,
         )
 
     def __call__(self, x: mx.array, model_state: dict | None):

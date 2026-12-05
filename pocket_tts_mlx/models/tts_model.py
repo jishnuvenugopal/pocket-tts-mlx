@@ -16,7 +16,6 @@ from pocket_tts_mlx.conditioners.base import TokenizedText
 from pocket_tts_mlx.data.audio import audio_read
 from pocket_tts_mlx.data.audio_utils import brighten_speech, convert_audio, end_on_pause, normalize_loudness
 from pocket_tts_mlx.default_parameters import (
-    DEFAULT_EOS_THRESHOLD,
     DEFAULT_LANGUAGE,
     DEFAULT_NOISE_CLAMP,
     DEFAULT_SAMPLER_DECODE_STEPS,
@@ -353,7 +352,7 @@ class TTSModel(nn.Module):
         temp: float | int | None = None,
         lsd_decode_steps: int | None = None,
         noise_clamp: float | int | None = DEFAULT_NOISE_CLAMP,
-        eos_threshold: float = DEFAULT_EOS_THRESHOLD,
+        eos_threshold: float | None = None,
         *,
         language: str | None = None,
         sampler_decode_steps: int = DEFAULT_SAMPLER_DECODE_STEPS,
@@ -363,13 +362,16 @@ class TTSModel(nn.Module):
         `config` stays the first positional argument, so `load_model("b6369a24")`
         still selects that file. `language` is keyword-only. Passing both is an
         error. Omitting both loads `english`. An omitted `temp` uses the config's
-        `default_temperature`.
+        `default_temperature`, and an omitted `eos_threshold` its
+        `default_eos_threshold` (-4.0 unless the config sets one).
         """
         requested = select_model_request(config, language)
         sampler_steps = resolve_sampler_steps(sampler_decode_steps, lsd_decode_steps)
         config_path = resolve_config_path(requested)
         loaded = load_config(config_path)
         temperature = resolve_temperature(temp, loaded.default_temperature)
+        if eos_threshold is None:
+            eos_threshold = loaded.default_eos_threshold
         logger.info("Loading model from config at %s...", config_path)
         tts_model = cls._from_pydantic_config_with_weights(
             loaded, temperature, sampler_steps, noise_clamp, eos_threshold

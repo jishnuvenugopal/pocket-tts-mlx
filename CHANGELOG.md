@@ -7,6 +7,8 @@ Syncing with upstream Pocket TTS `a228e82` (v4.0.1 and later).
 ### Added
 
 - `english_2026-09_2`, `english_2026-10`, and `english_2026-10_wer_rl` models.
+- Six small English models: `english_18m_2026-10`, `english_7m_2026-10`, `english_2m_2026-10`, and their `_refl` variants. They need grouped-query attention, a separate attention width, a `z_dim` backbone projection, a low-rank text table, the `pointwise` sampler, and a narrower Mimi decoder; all of these are now supported.
+- A config can set its own `default_eos_threshold`. The small models use -1.0. `load_model(eos_threshold=...)` still overrides it.
 
 ### Changed
 

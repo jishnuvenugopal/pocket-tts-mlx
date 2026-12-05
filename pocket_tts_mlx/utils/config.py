@@ -5,6 +5,8 @@ from pathlib import Path
 import yaml
 from pydantic import BaseModel, ConfigDict
 
+from pocket_tts_mlx.default_parameters import DEFAULT_EOS_THRESHOLD
+
 
 class StrictModel(BaseModel):
     """Base model that forbids unknown fields."""
@@ -17,7 +19,8 @@ class FlowConfig(StrictModel):
     dim: int
     depth: int
     # "lsd" (2 time conditions, 1-step decode), "flow_matching" (1 time
-    # condition, Euler integration) or "drifting" (no time condition).
+    # condition, Euler integration), "drifting" (no time condition) or
+    # "pointwise" (no time condition, one step: the noise plus the head output).
     type: str = "lsd"
 
 
@@ -29,6 +32,12 @@ class FlowLMTransformerConfig(StrictModel):
     d_model: int
     num_heads: int
     num_layers: int
+    # Width of queries and of the attention output; d_model when None.
+    attn_dim: int | None = None
+    # Key/value heads, each shared by num_heads // num_kv_heads query heads; num_heads when None.
+    num_kv_heads: int | None = None
+    # Hidden width of the feed-forward layers; d_model * hidden_scale when None.
+    dim_feedforward: int | None = None
 
 
 class LookupTable(StrictModel):
@@ -37,6 +46,8 @@ class LookupTable(StrictModel):
     n_bins: int
     tokenizer: str
     tokenizer_path: str
+    # Low-rank table: rank-wide embeddings and a bias-free projection to dim; full when None.
+    rank: int | None = None
 
 
 # Root configuration
@@ -48,6 +59,9 @@ class FlowLMConfig(StrictModel):
     # Nested configurations
     flow: FlowConfig
     transformer: FlowLMTransformerConfig
+    # Width of the backbone output fed to the sampler and EOS heads: a bias-free
+    # projection from d_model when set, the transformer output itself when None.
+    z_dim: int | None = None
 
     # conditioning
     lookup_table: LookupTable
@@ -111,6 +125,9 @@ class MimiConfig(StrictModel):
     weights_path: str | None = None
     inner_dim: int | None = None
     outer_dim: int | None = None
+    # Decoder-side SEANet and transformer, when they differ from the encoder's.
+    decoder_seanet: SEANetConfig | None = None
+    decoder_transformer: MimiTransformerConfig | None = None
 
 
 class Config(StrictModel):
@@ -130,6 +147,9 @@ class Config(StrictModel):
     model_recommended_frames_after_eos: int | None = None
     # 0.3 is the shipped default. A config sets its own value only if tuned elsewhere.
     default_temperature: float = 0.3
+    # EOS threshold used when the caller does not pass one; a config sets its own
+    # value if its model was evaluated with another one.
+    default_eos_threshold: float = DEFAULT_EOS_THRESHOLD
 
 
 def load_config(yaml_path: str | Path) -> Config:
