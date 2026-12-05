@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+Syncing with upstream Pocket TTS `a228e82` (v4.0.1 and later).
+
+### Added
+
+- `english_2026-09_2`, `english_2026-10`, and `english_2026-10_wer_rl` models.
+
+### Changed
+
+- The default `english` model is now the `english_2026-10` weights.
+- Built-in voices use upstream's restored states, which end on a short pause.
+- Text chunking follows upstream. Decimal numbers, decimal commas, times, URLs, emails, and titles such as "Dr." no longer end a chunk, and closing quotes stay with their sentence.
+- Curly apostrophes, and dashes in some languages, are replaced before generation, as in upstream configs.
+
+### Fixed
+
+- Loading a voice state exported by another model now fails with a clear error.
+- `stream_audio_chunks` closes the WAV when generation fails, and writes the real length into the header of seekable files.
+- Configs are read as UTF-8.
+
 ## v0.3.0 - 2026-10-16
 
 ### Added

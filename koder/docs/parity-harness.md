@@ -28,3 +28,11 @@ Rebuild the venv if it breaks:
 
 
 ```
+
+## Plan 003 (upstream a228e82)
+
+Run upstream from source through the existing venv instead of a second venv:
+`../parity/upstream-a228e82-src/` is a sparse checkout of `pocket_tts/`, `tests/` and `pyproject.toml` at `a228e82`. Put it on `PYTHONPATH` with `upstream-41cbc84-venv/bin/python`, and check `pocket_tts.__file__` first.
+
+- `parity-scripts/fetch_a228e82.py` downloads the no-cloning weights, tokenizers, and `alba` states for the new English configs.
+- `parity-scripts/parity_a228e82.sh OUTDIR` runs seven temperature-0 cases (torch vs MLX) and prints `compare.py` results.

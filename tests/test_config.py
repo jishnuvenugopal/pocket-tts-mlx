@@ -7,7 +7,7 @@ from pocket_tts_mlx.utils.config import load_config
 
 CONFIG_DIR = Path(pocket_tts_mlx.__file__).parent / "config"
 
-# Upstream pocket_tts/config at 41cbc84, plus the v0.2.1 regression file.
+# Upstream pocket_tts/config at a228e82 (full-size models), plus the v0.2.1 regression file.
 EXPECTED_CONFIGS = {
     "b6369a24.yaml",
     "dutch.yaml",
@@ -17,7 +17,10 @@ EXPECTED_CONFIGS = {
     "english_2026-04.yaml",
     "english_2026-04_24l.yaml",
     "english_2026-09.yaml",
+    "english_2026-09_2.yaml",
     "english_2026-09_24l.yaml",
+    "english_2026-10.yaml",
+    "english_2026-10_wer_rl.yaml",
     "english_drifting_26-09.yaml",
     "french.yaml",
     "french_24l.yaml",
@@ -31,7 +34,8 @@ EXPECTED_CONFIGS = {
     "spanish_24l.yaml",
 }
 
-ENGLISH_WEIGHTS_REVISION = "983151f13aaeab1b13c1e5e3c2c383d49a9edf3f"
+ENGLISH_WEIGHTS_REVISION = "db04f0e653473e5c7333c69686ac92b7460b0c1d"
+ENGLISH_NO_CLONING_REVISION = "a7056f505a4a8ca72d8b5fb1440071d6f1a35739"
 
 
 def _weights_revision(url: str) -> str:
@@ -62,12 +66,13 @@ def test_every_shipped_config_parses():
         load_config(path)
 
 
-def test_english_and_english_2026_09_share_weights_revision():
+def test_english_and_english_2026_10_share_weights_revision():
     english = load_config(CONFIG_DIR / "english.yaml")
-    september = load_config(CONFIG_DIR / "english_2026-09.yaml")
-    assert _weights_revision(english.weights_path) == ENGLISH_WEIGHTS_REVISION
-    assert _weights_revision(september.weights_path) == ENGLISH_WEIGHTS_REVISION
-    assert english.weights_path != september.weights_path
+    october = load_config(CONFIG_DIR / "english_2026-10.yaml")
+    for config in (english, october):
+        assert _weights_revision(config.weights_path) == ENGLISH_WEIGHTS_REVISION
+        assert _weights_revision(config.weights_path_without_voice_cloning) == ENGLISH_NO_CLONING_REVISION
+    assert english.weights_path != october.weights_path
 
 
 def test_nondefault_schema_fields_round_trip():
