@@ -721,6 +721,10 @@ class TTSModel(nn.Module):
                     sampling_key=next_key(),
                 )
 
+                # Start the flow step on the GPU now, so it runs while Python builds the decode
+                # graph below; the eval after the decode then waits on less.
+                mx.async_eval(next_latent, is_eos)
+
                 # Decode latent frame into audio via Mimi. The codec quantizes.
                 mimi_decoding_input = next_latent * self.flow_lm.emb_std + self.flow_lm.emb_mean
                 audio_frame = self.mimi.decode_from_latent(mimi_decoding_input, mimi_state)
