@@ -1,0 +1,91 @@
+---
+plan: 003
+title: Sync with upstream Pocket TTS v4 and settle the open PRs
+issue: 003
+type: implementation
+status: approved
+revision: 2
+created: 2026-12-05
+updated: 2026-12-05
+---
+
+# Plan 003: Sync with upstream Pocket TTS v4 and settle the open PRs
+
+## Owner Decisions (5 Dec 2026)
+
+The owner approved this plan as written ("plans are good") and asked to start fixing:
+
+1. **Target SHA:** upstream `main` at `a228e82`.
+2. **Small models:** in scope (S4).
+3. **PRs:** follow the PR table below. Commenting on, closing or pushing anything still waits for the owner.
+4. **Downloads:** still asked for one at a time. V0 needs the gated voice-cloning weights; S0 needs an upstream venv and the new weights.
+
+Weight-free slices (S1, S2) run before V0 and S0, because they need no downloads.
+
+## Capability Statement
+
+`pocket-tts-mlx` `0.4.0` loads every upstream inference config at the target SHA, including the new default `english` (`english_2026-10`). It matches upstream at temperature 0. It chunks text the way upstream does, and voice cloning from a WAV works. Useful work from the external PRs lands on top, with credit.
+
+## Evidence (5 Dec 2026)
+
+- The repo is clean and level with `origin/main` (`8dc7a1f`). `.venv/bin/python -m pytest -q` gives 74 passed on MLX 0.32.3. One earlier run gave 73 passed and 1 skipped; the skip did not recur.
+- Upstream diff `41cbc84...a228e82` touches 111 files. The inference files are `text_chunking.py`, `tts_model.py`, `flow_lm.py`, `mimi.py`, `model_state.py`, `attention.py`, `transformer.py`, `text_conditioner.py`, `mlp.py`, `utils/config.py`, `default_parameters.py`, `data/audio*.py`, `main.py`, and the configs. Out of scope: `rust/`, `training/`, the `serve` and API changes, the RL and distillation work, the README community lists, and CI.
+- **Issue #3 / PR #10:** 0.3.0 no longer has the bad `mx.transpose(encoded, (-1, -2))`. `MimiModel.encode_to_latent` returns `[B, T, C]` (`pocket_tts_mlx/models/mimi.py:88`), and `_encode_audio` uses it as it is (`pocket_tts_mlx/models/tts_model.py:428`). This conclusion comes from reading the code only. Cloning from a real WAV has never been run, because the local HF cache holds only `pocket-tts-without-voice-cloning`.
+- **PR #4:** `main` already sub-splits oversized sentences on `,;:` (`text_chunking.py:166`). Two small gaps remain: no warning when a clause still cannot be split, and no regression test for the 104-token example.
+- **PR #9:** `--temperature` already exists. Only `seed` and per-generation RNG keys are new.
+- **PR #5:** upstream now keeps decimals intact in the chunker (#399, #409, #411), but it has no pronunciation dictionary. That part is new.
+- **PRs #6, #7, #8:** standalone performance work. #7 and #6 touch `attention.py`, which S4 changes (GQA and `attn_dim`). #8 touches `tts_model.py`, which S5 changes.
+
+## PR Table
+
+| PR | What it does | Proposal |
+|---|---|---|
+| #10 voice-cloning swapaxes | Fixes the 0.2.1 crash | Close as fixed in 0.3.0 once V0 passes. Adopt its regression test idea, with credit. Then close issue #3. |
+| #4 oversized sentence chunking | Clause fallback | Close as superseded by the 0.3.0 and S2 chunker. Fold the warning and the 104-token test into S2, with credit. |
+| #9 seed and temperature | Reproducible sampling | Reimplement `seed` (P1) after the sync, with credit. |
+| #8 single sync per step | About 18% lower latency | Reimplement after S5 (P2), with a parity check and a benchmark. |
+| #7 fused SDPA and RoPE | About 55% faster attention | Reimplement after S4 (P2). `mx.fast.scaled_dot_product_attention` handles GQA natively. |
+| #6 vectorized Mimi cache | Faster cache writes | Reimplement (P2), with a parity check and a benchmark. |
+| #5 normalization and dictionaries | Decimal and currency text, user dictionaries | Upstream S2 covers the decimals. A dictionary feature is optional (P3). Auto-loading from `~/.config` is an owner call. |
+
+## Slices
+
+Each slice gets one commit, a clean tree in between, weight-free tests, and a temperature-0 parity check against the upstream venv at the target SHA, where weights apply.
+
+- **V0 Verify issue #3.** Run a real `--voice some.wav` generation with the cloning weights, after the owner approves the download. Add a weight-free `_encode_audio` shape test. Stop if cloning fails: fix it first.
+- **S0 Parity harness.** Make a new upstream venv at the target SHA, outside the repo, as in `koder/docs/parity-harness.md`. Pin the new configs and weight revisions.
+- **S1 Small upstream fixes:**
+  - UTF-8 config reads (#392);
+  - `replace_characters` for curly apostrophes and dashes (#387);
+  - capitalization after an opening quote or bracket (#437);
+  - a `default_eos_threshold` per config;
+  - the `POCKET_TTS_ERROR_WITHOUT_EOS` rename (#436);
+  - float sample rates (#435);
+  - rejecting a voice state from another model (#450);
+  - closing the WAV writer on failure (#451).
+- **S2 Chunker:** inner punctuation, titles, URLs and emails, decimal commas, never ending a chunk on a decimal number, and closing quotes kept with their sentence (#399, #409, #411, #415). Port upstream's new tests in `tests/test_split_sentences.py`. Add the PR #4 warning and its 104-token test.
+- **S3 Configs and full-size weights** (the voice pin moves here, not in S1: at `ab24877` and at the target pin `0fc1853`, `languages/english` voice states belong to the newer English weights, not to `english_2026-09`): `english_2026-09_2`, `english_2026-10` (the new default `english`), `english_2026-10_wer_rl`, the pinned predefined voice states (#378), and the new config schema fields.
+- **S4 Small models (if in scope):**
+  - FlowLM `z_dim` projection, `attn_dim`, `num_kv_heads` (GQA) and `dim_feedforward`;
+  - a low-rank LUT (`rank`);
+  - the `pointwise` flow type;
+  - Mimi `decoder_seanet` and `decoder_transformer`, and a separate Mimi weights override;
+  - the six `english_{18m,7m,2m}[_refl]_2026-10` configs.
+  Check parity for each size.
+- **S5 Continuation mode:** `teacher_force_previous_chunk` (#401) with 25-token chunks and decoder warmup frames. Also the `copy_state=False` semantics: every chunk starts from the voice prompt (#443). Add a CLI flag if upstream's `generate` has one.
+- **P1 Seed (PR #9).** **P2 Performance (PRs #6, #7, #8):** one commit each, each with a parity check and a before/after benchmark on MLX 0.32.3. **P3 Dictionaries (PR #5):** optional.
+- **R Release `0.4.0`:** `CHANGELOG.md`, README, AGENTS "Current release", build, `twine check`, and a fresh-venv smoke test. Tagging, pushing and publishing to PyPI stay with the owner.
+
+## Acceptance Criteria
+
+- Every in-scope upstream YAML at the target SHA loads under strict weight checks.
+- At temperature 0, correlation with upstream is at least 0.995 for `english`, one non-English language, and each small-model size in scope.
+- Upstream's chunker test cases pass against the port's chunker.
+- Voice cloning from a WAV produces speech.
+- The weight-free tests pass, and `git diff --check` is clean.
+
+## Risks
+
+- Weight revisions on HF move. Pin every `@sha`.
+- GQA and low-rank paths can load wrongly shaped tensors silently. The strict loader from plan 001 must stay on.
+- Without temperature-0 parity, the performance PRs can change the audio. Gate each one.
