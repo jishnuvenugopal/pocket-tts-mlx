@@ -14,6 +14,9 @@ parity-scripts/compare.py      compare.py REF.wav TEST.wav   (length, corr, SNR,
 parity-scripts/sweep.py        voices x seeds for german/dutch/french; writes ./sweep/ in the current directory
 parity-scripts/longrun.py      long paragraphs, plain vs normalized, limiter stats; writes ../samples/issue002/long_*
 parity-scripts/cache_prune.py  dry-run list of pocket-tts HF cache files the port at HEAD never loads (--delete removes them)
+parity-scripts/header_gate.py  every config: bundle header (names, shapes) from the ungated repo vs the model built
+                        from its YAML, through assign_bundle_weights, plus one generation step. Downloads
+                        only headers. Run from the repo: .venv/bin/python koder/docs/parity-scripts/header_gate.py [STEM ...]
 parity-scripts/needed.txt      hf paths referenced by pocket_tts_mlx/config/*.yaml when it was written; regenerate before pruning
 
 Parity check (run from this folder, sandbox off for MLX):
