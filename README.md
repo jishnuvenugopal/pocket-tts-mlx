@@ -4,14 +4,16 @@ MLX backend for [pocket-tts](https://github.com/kyutai-labs/pocket-tts) optimize
 
 Runtime is torch-free.
 
-**What's New in 0.3.0**
+**What's New in 0.4.0**
 
-- Default model is `english` (the current English weights) at temperature 0.3.
-- Shipped languages include french, german, dutch, italian, portuguese, and spanish, plus 24-layer previews and a drifting English sampler.
-- Current models use `tokenizer.json`. `b6369a24` still uses SentencePiece.
-- Built-in voices follow the language. `--language french` uses `estelle`.
-- Opt-in `--normalize` raises quiet voices to a common level. Opt-in `--brighten` lifts dark voices such as french `estelle`.
-- Release notes: [v0.3.0](https://github.com/jishnuvenugopal/pocket-tts-mlx/blob/main/CHANGELOG.md).
+- In step with upstream Pocket TTS v4 (`a228e82`). The default `english` model is now the `english_2026-10` weights; `english_2026-10_wer_rl` and `english_2026-09_2` are new.
+- Small English models: `english_18m_2026-10`, `english_7m_2026-10`, `english_2m_2026-10`, and their `_refl` variants.
+- Faster: 1.5x for `english`, 2.2x to 2.8x for the 7m and 2m models.
+- Opt-in continuation mode (`--teacher-force-previous-chunk`) carries each chunk on from the previous one.
+- `--seed` for reproducible output, per-call `temperature`, and pronunciation dictionaries (`--dictionary`).
+- Text chunking keeps decimals, times, URLs, emails, titles and closing quotes with their sentence.
+- Requires MLX 0.32 or later.
+- Release notes: [v0.4.0](https://github.com/jishnuvenugopal/pocket-tts-mlx/blob/main/CHANGELOG.md).
 
 **Installation**
 
@@ -44,7 +46,7 @@ state = model.get_state_for_audio_prompt("alba")
 audio = model.generate_audio(state, "Hello from MLX!")
 ```
 
-`load_model()` loads `english`. `load_model("b6369a24")` still loads the previous weights. Pass `temp=0.7` when you want the old temperature. `load_model(language="french")` selects another shipped config. Pass `config` or `language`, not both.
+`load_model()` loads `english` (the `english_2026-10` weights). `load_model("english_2026-09")` loads the 0.3.0 default, and `load_model("b6369a24")` the original weights; pass `temp=0.7` for its old temperature. `load_model(language="french")` selects another shipped config. Pass `config` or `language`, not both.
 
 **CLI**
 
@@ -53,7 +55,13 @@ pocket-tts-mlx --language english -o hello.wav "Hello, world!"
 pocket-tts-mlx --language french -o bonjour.wav "Bonjour."
 ```
 
-`--temperature` overrides the config value. `--max-tokens` defaults to 50, `--frames-after-eos` is unset, and `--warmup-frames` defaults to 0. Text `-` reads stdin.
+`--temperature` overrides the config value, and `--seed` makes a run reproducible. `--max-tokens` defaults to 50 (25 with `--teacher-force-previous-chunk`), `--frames-after-eos` is unset, and `--warmup-frames` defaults to 0. Text `-` reads stdin.
+
+Small models load the same way: `--language english_7m_2026-10`. They are quicker but less robust than the full-size model.
+
+`--teacher-force-previous-chunk`, or `generate_audio(..., teacher_force_previous_chunk=True)`, makes each chunk of a long text carry on from the previous one: the previous chunk's text and audio are fed in first. It costs one extra prefill per chunk and is off by default, as in upstream.
+
+`generate_audio(..., seed=42)` gives the same output on every run without touching MLX's global random state. `temperature=` overrides the model's temperature for one call.
 
 **Voices**
 
@@ -115,7 +123,7 @@ A plain `match` replaces whole words only, and `case_insensitive: true` ignores 
 
 - Python 3.10+
 - Apple Silicon Mac (M1/M2/M3/M4)
-- MLX
+- MLX 0.32 or later
 - Internet access for initial model downloads
 
 **Notes**
@@ -125,5 +133,5 @@ A plain `match` replaces whole words only, and `case_insensitive: true` ignores 
 
 **Release Notes**
 
-- Latest: [v0.3.0](https://github.com/jishnuvenugopal/pocket-tts-mlx/blob/main/CHANGELOG.md)
-- Previous package: [PyPI 0.2.1](https://pypi.org/project/pocket-tts-mlx/0.2.1/)
+- Latest: [v0.4.0](https://github.com/jishnuvenugopal/pocket-tts-mlx/blob/main/CHANGELOG.md)
+- Previous package: [PyPI 0.3.0](https://pypi.org/project/pocket-tts-mlx/0.3.0/)

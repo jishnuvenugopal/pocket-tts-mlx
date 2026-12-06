@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.4.0 - 2026-12-06
 
-Syncing with upstream Pocket TTS `a228e82` (v4.0.1 and later).
+In step with upstream Pocket TTS `a228e82` (v4.0.1 and later).
 
 ### Added
 
@@ -17,6 +17,7 @@ Syncing with upstream Pocket TTS `a228e82` (v4.0.1 and later).
 ### Changed
 
 - The default `english` model is now the `english_2026-10` weights.
+- Requires MLX 0.32 or later (was 0.20). The fused attention and RoPE kernels are tested on 0.32.3.
 - `max_tokens` and `--max-tokens` default to unset: 50 tokens per chunk, or 25 with continuation mode.
 - Built-in voices use upstream's restored states, which end on a short pause.
 - Text chunking follows upstream. Decimal numbers, decimal commas, times, URLs, emails, and titles such as "Dr." no longer end a chunk, and closing quotes stay with their sentence.

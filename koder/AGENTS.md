@@ -54,7 +54,7 @@ This repo uses the koder pattern for durable agent handoff and project memory.
 
 ## Project
 
-`pocket-tts-mlx` is a torch-free MLX inference port of [kyutai-labs/pocket-tts](https://github.com/kyutai-labs/pocket-tts) for Apple Silicon. Product code lives in `pocket_tts_mlx/`. The CLI entry is `pocket-tts-mlx` (`pocket_tts_mlx.main:main`). Current release is v0.3.0.
+`pocket-tts-mlx` is a torch-free MLX inference port of [kyutai-labs/pocket-tts](https://github.com/kyutai-labs/pocket-tts) for Apple Silicon. Product code lives in `pocket_tts_mlx/`. The CLI entry is `pocket-tts-mlx` (`pocket_tts_mlx.main:main`). Current release is v0.4.0.
 
 Local setup: use a repo-local `.venv` (gitignored), then `pip install -e . pytest` (Python 3.10+). Run the weight-free tests with `python -m pytest -q` (`tests/`, not packaged). The upstream parity harness is not part of the repo; its notes are under `koder/`. Do not commit weights, wavs, or caches (see `.gitignore`).
 

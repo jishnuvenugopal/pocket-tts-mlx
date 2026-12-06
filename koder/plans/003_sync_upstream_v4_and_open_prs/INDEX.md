@@ -94,6 +94,16 @@ Weight-free slices (S1, S2) run before V0 and S0, because they need no downloads
   - Fixed from the PR: literal entries inserted `replace` through `re.sub`, so a backslash was read as an escape. Unknown entry keys and bad group references now fail when the file is loaded.
   - Checks: 23 weight-free tests; mutation checks (literal `re.sub`, dictionary not applied, family section dropped) each fail a test. On the real `english` model at temperature 0, `--dictionary` on "MLX & Python are fast." writes a file byte-identical to generating "em el ex and Python are fast." directly.
 
+- **R prepared** (6 Dec 2026): version 0.4.0, `mlx>=0.32` (was 0.20; `mask="causal"` SDPA and `freqs=` RoPE are tested on 0.32.3 and 0.32.5, older releases are not), README "What's New", CHANGELOG `v0.4.0 - 2026-12-06`, AGENTS current release.
+  - Build: sdist and wheel built into the scratchpad (`dist/` still holds 0.3.0). `twine check` passes. Setuptools warns that the license metadata format is deprecated; the warning is unchanged since 0.3.0.
+  - Fresh-venv smoke test from the wheel (MLX 0.32.5, outside the repo, HF offline): default `english`, 2m with `--seed 7` (two runs byte-identical), and french with `--dictionary` and `--teacher-force-previous-chunk` all write finite audio at -19 to -22 dBFS. No ASR check: the Whisper model was pruned from the cache.
+  - Tagging, pushing and PyPI upload stay with the owner.
+  - Acceptance status:
+    - Configs: 16 of 29 load under strict weight checks offline. The other 13 (dutch, italian, portuguese, spanish, the `_24l` variants, `english_2026-01`, `english_2026-04`) are not in the local HF cache. Their YAMLs differ from 0.3.0 only in `replace_characters`, and their weight paths are unchanged.
+    - Correlation: at least 0.995 for `english`, french, german, 7m and 2m. 18m reaches 1.0 on ordinary sentences but 0.86 / 0.95 on the fox sentence, which was shown to be the model's sensitivity, not a port bug.
+    - Upstream chunker cases pass, the weight-free tests pass (197), and `git diff --check` is clean.
+    - **Open:** voice cloning from a real WAV is still unverified. `kyutai/pocket-tts` returns `GatedRepoError` until the owner accepts the terms. Issue #3's crash is fixed per the weight-free test.
+
 ## Capability Statement
 
 `pocket-tts-mlx` `0.4.0` loads every upstream inference config at the target SHA, including the new default `english` (`english_2026-10`). It matches upstream at temperature 0. It chunks text the way upstream does, and voice cloning from a WAV works. Useful work from the external PRs lands on top, with credit.

@@ -21,8 +21,8 @@ from pocket_tts_mlx.utils.config import load_config
 from pocket_tts_mlx.models.tts_model import CONFIGS_DIR
 
 
-def test_version_is_0_3_0():
-    assert __version__ == "0.3.0"
+def test_version_is_0_4_0():
+    assert __version__ == "0.4.0"
 
 
 def test_omitting_config_and_language_selects_english():
