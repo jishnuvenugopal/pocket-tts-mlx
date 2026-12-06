@@ -15,6 +15,7 @@ import numpy as np
 from pocket_tts_mlx.conditioners.base import TokenizedText
 from pocket_tts_mlx.data.audio import audio_read
 from pocket_tts_mlx.data.audio_utils import brighten_speech, convert_audio, end_on_pause, normalize_loudness
+from pocket_tts_mlx.dictionary import UserDictionary
 from pocket_tts_mlx.default_parameters import (
     DEFAULT_LANGUAGE,
     DEFAULT_NOISE_CLAMP,
@@ -494,6 +495,7 @@ class TTSModel(nn.Module):
         teacher_force_previous_chunk: bool = False,
         temperature: Optional[float] = None,
         seed: Optional[int] = None,
+        dictionary: UserDictionary | str | Path | None = None,
     ) -> mx.array:
         """Generate full audio array from text.
 
@@ -505,7 +507,7 @@ class TTSModel(nn.Module):
 
         Long texts are generated in chunks of at most `max_tokens` tokens (50, or 25
         with `teacher_force_previous_chunk`). See `generate_audio_stream` for
-        `copy_state`, `teacher_force_previous_chunk`, `temperature` and `seed`.
+        `copy_state`, `teacher_force_previous_chunk`, `temperature`, `seed` and `dictionary`.
         """
         audio_chunks = []
         for chunk in self.generate_audio_stream(
@@ -518,6 +520,7 @@ class TTSModel(nn.Module):
             teacher_force_previous_chunk=teacher_force_previous_chunk,
             temperature=temperature,
             seed=seed,
+            dictionary=dictionary,
         ):
             audio_chunks.append(chunk)
         audio = mx.concatenate(audio_chunks, axis=0)
@@ -541,6 +544,7 @@ class TTSModel(nn.Module):
         teacher_force_previous_chunk: bool = False,
         temperature: Optional[float] = None,
         seed: Optional[int] = None,
+        dictionary: UserDictionary | str | Path | None = None,
     ) -> Generator[mx.array, None, None]:
         """Yield audio chunks as they are generated.
 
@@ -560,6 +564,11 @@ class TTSModel(nn.Module):
         `seed` makes the call reproducible: noise comes from per-call MLX keys (one per
         chunk, split again per step), so the global random state is neither used nor
         changed. Without a seed, sampling uses the global random state as before.
+
+        `dictionary` (a `UserDictionary` or the path of a .json/.yaml file) rewrites the text
+        before it is chunked, for example to spell out how a name is said. Its `common`
+        section applies, and the sections named after this model's language family and
+        config (`english`, `english_2026-10`). Off by default.
         """
         if temperature is not None and temperature < 0:
             raise ValueError("temperature must be non-negative")
@@ -570,6 +579,9 @@ class TTSModel(nn.Module):
                 if teacher_force_previous_chunk
                 else MAX_TOKEN_PER_CHUNK
             )
+        if dictionary is not None:
+            language = self.origin.stem if self.origin is not None else None
+            text_to_generate = UserDictionary.load(dictionary).apply(text_to_generate, language)
         prompt_kwargs = self._text_prompt_kwargs()
         chunks = split_into_best_sentences(
             self.flow_lm.conditioner.tokenizer,

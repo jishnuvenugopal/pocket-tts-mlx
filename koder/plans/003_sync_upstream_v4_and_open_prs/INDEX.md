@@ -88,6 +88,12 @@ Weight-free slices (S1, S2) run before V0 and S0, because they need no downloads
 
     Single runs vary by up to 15%, so compare only interleaved runs.
 
+- **P3 done** (PR #5, dictionary part only, with credit): `pocket_tts_mlx/dictionary.py` (`UserDictionary`, `DictionaryEntry`), `dictionary=` on `generate_audio` and `generate_audio_stream` (an object or a file path), and repeatable CLI `--dictionary FILE`.
+  - Applied to the whole text before chunking. Sections run in the order: language family (config name up to the first `_`; `b6369a24` counts as `english`), exact config name, `common`.
+  - Left out: the PR's built-in decimal and currency rewrites, because upstream does not make them and they would change default output. Auto-loading from `~/.config/pocket-tts/` is also left out, pending the owner's decision. Without a dictionary the code path is unchanged.
+  - Fixed from the PR: literal entries inserted `replace` through `re.sub`, so a backslash was read as an escape. Unknown entry keys and bad group references now fail when the file is loaded.
+  - Checks: 23 weight-free tests; mutation checks (literal `re.sub`, dictionary not applied, family section dropped) each fail a test. On the real `english` model at temperature 0, `--dictionary` on "MLX & Python are fast." writes a file byte-identical to generating "em el ex and Python are fast." directly.
+
 ## Capability Statement
 
 `pocket-tts-mlx` `0.4.0` loads every upstream inference config at the target SHA, including the new default `english` (`english_2026-10`). It matches upstream at temperature 0. It chunks text the way upstream does, and voice cloning from a WAV works. Useful work from the external PRs lands on top, with credit.

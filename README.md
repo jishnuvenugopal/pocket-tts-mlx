@@ -85,6 +85,28 @@ The french `estelle` voice sounds muffled: above 2 kHz it is about 10 dB below `
 pocket-tts-mlx --language french --brighten --normalize -o bonjour.wav "Bonjour."
 ```
 
+**Pronunciation dictionary**
+
+A dictionary rewrites the text before generation, for names or acronyms the model says wrong. Write it as YAML or JSON:
+
+```yaml
+english:            # english and every english_* model
+  - match: MLX
+    replace: em el ex
+  - match: "Dr\\.?\\s+(\\w+)"
+    replace: "Doctor \\1"
+    regex: true
+common:             # every model
+  - match: "&"
+    replace: and
+```
+
+```bash
+pocket-tts-mlx --dictionary ~/names.yaml -o out.wav "MLX & Dr. Who."
+```
+
+A plain `match` replaces whole words only, and `case_insensitive: true` ignores case. For a model loaded from `english_2026-10`, the `english` section runs first, then `english_2026-10`, then `common`. Repeat `--dictionary` to combine files; later files run after earlier ones. In Python, pass `dictionary=` a file path or a `UserDictionary` to `generate_audio` or `generate_audio_stream`. Nothing is loaded unless you ask.
+
 **Onset options**
 
 `--warmup-frames`, `--trim-start-ms`, and `--fade-in-ms` still trim or fade the start of the file. They default to 0. Each chunk also fades its first 5 ms on its own.

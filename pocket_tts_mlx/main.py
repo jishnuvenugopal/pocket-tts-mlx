@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from pocket_tts_mlx import TTSModel
+from pocket_tts_mlx import TTSModel, UserDictionary
 from pocket_tts_mlx.default_parameters import (
     DEFAULT_SAMPLER_DECODE_STEPS,
     MAX_TOKEN_PER_CHUNK,
@@ -39,6 +39,20 @@ def cli_voice(voice: str | None, language: str | None, config: str | None) -> st
         if not custom_config:
             language_for_voice = origin.stem
     return get_default_voice_for_language(language_for_voice, custom_config=custom_config)
+
+
+def load_cli_dictionaries(paths: list[str] | None) -> UserDictionary | None:
+    """Load and merge the --dictionary files, in order. Loaded before the model, so a bad
+    file fails fast."""
+    if not paths:
+        return None
+    dictionary = UserDictionary()
+    for path in paths:
+        loaded = UserDictionary.from_file(path)
+        count = sum(len(items) for items in loaded.entries.values())
+        logger.info("Loaded dictionary %s (%d entries)", path, count)
+        dictionary = dictionary.merge(loaded)
+    return dictionary
 
 
 def main() -> int:
@@ -138,6 +152,15 @@ def main() -> int:
         action="store_true",
         help="Add a +10 dB high shelf at 1.5 kHz for dark voices such as french estelle. Off by default.",
     )
+    parser.add_argument(
+        "--dictionary",
+        action="append",
+        metavar="FILE",
+        help=(
+            "Pronunciation dictionary (.json, .yaml or .yml) applied to the text before "
+            "generation. Repeat to combine; later files run after earlier ones."
+        ),
+    )
     parser.add_argument("--verbose", "-V", action="store_true", help="Verbose logging")
 
     args = parser.parse_args()
@@ -154,6 +177,8 @@ def main() -> int:
             return 1
         if args.language is not None and args.config is not None:
             raise ValueError("Cannot specify both config and language, please choose one or the other.")
+
+        dictionary = load_cli_dictionaries(args.dictionary)
 
         logger.info("Loading MLX model...")
         model = TTSModel.load_model(
@@ -180,6 +205,7 @@ def main() -> int:
             brighten=args.brighten,
             teacher_force_previous_chunk=args.teacher_force_previous_chunk,
             seed=args.seed,
+            dictionary=dictionary,
         )
 
         out_path = Path(args.output)
