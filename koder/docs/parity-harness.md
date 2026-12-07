@@ -16,7 +16,7 @@ parity-scripts/longrun.py      long paragraphs, plain vs normalized, limiter sta
 parity-scripts/cache_prune.py  dry-run list of pocket-tts HF cache files the port at HEAD never loads (--delete removes them)
 parity-scripts/header_gate.py  every config: bundle header (names, shapes) from the ungated repo vs the model built
                         from its YAML, through assign_bundle_weights, plus one generation step. Downloads
-                        only headers. Run from the repo: .venv/bin/python koder/docs/parity-scripts/header_gate.py [STEM ...]
+                        only headers. Run from the repo: .venv/bin/python koder/docs/parity-scripts/header_gate.py [--gated] [STEM ...]
 parity-scripts/needed.txt      hf paths referenced by pocket_tts_mlx/config/*.yaml when it was written; regenerate before pruning
 
 Parity check (run from this folder, sandbox off for MLX):
